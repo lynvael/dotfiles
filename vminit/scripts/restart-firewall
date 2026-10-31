@@ -1,0 +1,8 @@
+#!/bin/bash
+
+set -e
+
+systemctl restart netfilter-persistent.service && systemctl restart docker.service
+# При перезапуске сервисов выше - цепочка DOCKER-USER затирается
+iptables -C FORWARD -j DOCKER-USER || iptables -I FORWARD -j DOCKER-USER
+iptables -C DOCKER-USER -j RETURN || iptables -A DOCKER-USER -j RETURN
