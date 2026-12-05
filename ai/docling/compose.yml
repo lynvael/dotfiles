@@ -1,0 +1,28 @@
+services:
+  docling:
+    container_name: docling
+    build:
+      context: .
+      dockerfile: Dockerfile.docling
+    ports:
+      - '5001:5001'
+    environment:
+      - DOCLING_SERVE_ENABLE_UI=true # веб-интерфейс для теста на :5001/ui
+      - DOCLING_API_KEY=changeme
+      - DOCLING_DEVICE=cpu
+      - TESSDATA_PREFIX=/opt/tessdata
+      - DOCLING_WORKERS=4
+      - UVICORN_WORKERS=4
+      - DOCLING_DISABLE_USAGE_COUNTS=1
+      - DOCLING_SERVE_MAX_SYNC_WAIT=1800
+      - DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true
+    volumes:
+      - ./tessdata:/opt/tessdata:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
+    networks:
+      - ai
+
+networks:
+  ai:
+    external: true

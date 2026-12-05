@@ -1,0 +1,21 @@
+[Unit]
+Description=vLLM High-Throughput LLM Serving Engine
+Wants=nvidia-persistenced.service
+After=nvidia-persistenced.service
+
+[Service]
+ExecStart=/usr/bin/bash /deploy/vllm/qwen3.8-27b.bash
+User=root
+Group=root
+Type=simple
+# Перезапуск
+Restart=always
+RestartSec=15
+
+# Логи в journal
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vllm
+
+[Install]
+WantedBy=default.target

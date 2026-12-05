@@ -1,0 +1,62 @@
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.105.0
+    container_name: litellm
+    restart: unless-stopped
+    command: ['--config', '/app/config.yaml', '--port', '4000']
+    ports:
+      - '27536:4000'
+    extra_hosts:
+      - 'host.docker.internal:172.17.0.1'
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml
+      - ./hooks:/app/hooks
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ai
+      - litellm
+
+  db:
+    image: postgres:18
+    container_name: litellm-db
+    restart: unless-stopped
+    volumes:
+      - ./pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: litellm
+      POSTGRES_USER: ${LITELLM_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${LITELLM_POSTGRES_PASSWORD}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${LITELLM_POSTGRES_USER} -d litellm']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - litellm
+
+  redis:
+    image: redis:7-alpine
+    container_name: litellm-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - ./redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - litellm
+
+networks:
+  litellm:
+    external: true
+  ai:
+    external: true

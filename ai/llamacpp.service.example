@@ -1,0 +1,35 @@
+[Unit]
+Description=Llama.cpp Model
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+Wants=nvidia-persistenced.service
+After=nvidia-persistenced.service
+
+[Service]
+ExecStart=/usr/bin/bash /deploy/service/clef9b.bash
+User=llama
+Group=llama
+
+# Перезапуск
+Restart=always
+RestartSec=5
+
+ProtectSystem=strict
+ProtectHome=yes
+
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+# Логи в journal
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=llama
+
+[Install]
+WantedBy=default.target

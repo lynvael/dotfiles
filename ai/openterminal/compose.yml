@@ -1,0 +1,16 @@
+services:
+  open-terminal:
+    image: ghcr.io/open-webui/open-terminal:0.17.8
+    container_name: open-terminal
+    restart: unless-stopped
+    volumes:
+      - ./data:/home
+    environment:
+      - OPEN_TERMINAL_API_KEY=changeme
+      - OPEN_TERMINAL_MULTI_USER=true
+    networks:
+      - ai
+
+networks:
+  ai:
+    external: true

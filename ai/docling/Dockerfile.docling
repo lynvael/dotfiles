@@ -1,0 +1,5 @@
+FROM quay.io/docling-project/docling-serve-cpu:v1.37.0
+USER 0
+RUN dnf install -y libreoffice-writer libreoffice-calc libreoffice-impress \
+    && dnf clean all
+USER 1001
