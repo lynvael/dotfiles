@@ -4,125 +4,125 @@
   gather_facts: true
   become: true
   vars:
-      ansible_user: root
+    ansible_user: root
   tasks:
-      - name: Disable IPv6 in APT
-        ansible.builtin.copy:
-            dest: /etc/apt/apt.conf.d/99force-ipv4
-            src: ./confs/99force-ipv4
-            mode: '0644'
-      - name: Disable apt autoupdate
-        ansible.builtin.copy:
-            dest: /etc/apt/apt.conf.d/20auto-upgrades
-            src: ./confs/20auto-upgrades
-            mode: '0644'
-      - name: Packages | Ensure apt list dir exists
-        ansible.builtin.file:
-            path: /var/lib/apt/lists/
-            state: directory
-            mode: '0755'
-      - name: Update packages
-        ansible.builtin.apt:
-            update_cache: true
-            upgrade: full
-            autoremove: true
-            autoclean: true
-      - name: Timezone
-        community.general.timezone:
-            name: Europe/Moscow
-      - name: Install base packages
-        ansible.builtin.apt:
-            name:
-                - mc
-                - ntpsec
-                - sudo
-                - vim
-                - htop
-                - net-tools
-                - iptables-persistent
-                - ca-certificates
-                - curl
-                - gnupg
-                - lsb-release
-            state: present
-      - name: Docker
-        ansible.builtin.script: ./confs/docker.bash
-      - name: Docker - install packages
-        ansible.builtin.apt:
-            update_cache: true
-            name:
-                - docker-ce
-                - docker-ce-cli
-                - containerd.io
-                - docker-buildx-plugin
-                - docker-compose-plugin
-            state: present
-      - name: Docker - daemon config
-        ansible.builtin.copy:
-            src: ./confs/docker-daemon.json
-            dest: /etc/docker/daemon.json
-            mode: '0644'
-      - name: Add user
-        ansible.builtin.user:
-            user: kiryuhin
-            password: "{{ user_password | password_hash('sha512') }}"
-            shell: /bin/bash
-            groups:
-                - docker
-                - sudo
-      - name: Add ssh key
-        ansible.posix.authorized_key:
-            user: kiryuhin
-            key: "{{ lookup('file', '~/.ssh/id_ed25519.pub') }}"
-            state: present
-      - name: Sysctl
-        ansible.builtin.copy:
-            src: ./confs/sysctl-local.conf
-            dest: /etc/sysctl.d/local.conf
-            mode: '0644'
-      - name: Restart sysctl
-        ansible.builtin.command: sysctl --system
-        register: myoutput
-        changed_when: myoutput.rc != 0
-        failed_when: myoutput.rc != 0
-      - name: Iptables v6
-        ansible.builtin.copy:
-            src: ./confs/iptables-rulesv6.conf
-            dest: /etc/iptables/rules.v6
-            mode: '0644'
-      - name: Iptables v4
-        ansible.builtin.copy:
-            src: ./confs/iptables-rulesv4.conf
-            dest: /etc/iptables/rules.v4
-            mode: '0644'
-      - name: Restart nefilter
-        ansible.builtin.service:
-            name: netfilter-persistent
-            state: restarted
-      - name: Restart docker
-        ansible.builtin.service:
-            name: docker
-            state: restarted
-      - name: Add restart-firewall script
-        ansible.builtin.copy:
-            src: ./confs/restart-firewall
-            dest: /usr/bin/restart-firewall
-            mode: '0744'
-      - name: Set hostname
-        ansible.builtin.shell:
-            cmd: hostnamectl set-hostname "{{ vm_host }}"
-            executable: /bin/bash
-      - name: SSH PasswordAuthentication no
-        ansible.builtin.lineinfile:
-            path: /etc/ssh/sshd_config
-            regexp: ^#?\s{0,}PasswordAuthentication
-            line: PasswordAuthentication no
-      - name: SSH PermitRootLogin no
-        ansible.builtin.lineinfile:
-            path: /etc/ssh/sshd_config
-            regexp: ^#?\s{0,}PermitRootLogin
-            line: PermitRootLogin no
-      - name: SSH restart
-        ansible.builtin.service:
-            name: sshd
-            state: restarted
+    - name: Disable IPv6 in APT
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/99force-ipv4
+        src: ./confs/99force-ipv4
+        mode: '0644'
+    - name: Disable apt autoupdate
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        src: ./confs/20auto-upgrades
+        mode: '0644'
+    - name: Packages | Ensure apt list dir exists
+      ansible.builtin.file:
+        path: /var/lib/apt/lists/
+        state: directory
+        mode: '0755'
+    - name: Update packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: full
+        autoremove: true
+        autoclean: true
+    - name: Timezone
+      community.general.timezone:
+        name: Europe/Moscow
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - mc
+          - ntpsec
+          - sudo
+          - vim
+          - htop
+          - net-tools
+          - iptables-persistent
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+        state: present
+    - name: Docker
+      ansible.builtin.script: ./confs/docker.bash
+    - name: Docker - install packages
+      ansible.builtin.apt:
+        update_cache: true
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+    - name: Docker - daemon config
+      ansible.builtin.copy:
+        src: ./confs/docker-daemon.json
+        dest: /etc/docker/daemon.json
+        mode: '0644'
+    - name: Add user
+      ansible.builtin.user:
+        user: kiryuhin
+        password: "{{ user_password | password_hash('sha512') }}"
+        shell: /bin/bash
+        groups:
+          - docker
+          - sudo
+    - name: Add ssh key
+      ansible.posix.authorized_key:
+        user: kiryuhin
+        key: "{{ lookup('file', '~/.ssh/id_ed25519.pub') }}"
+        state: present
+    - name: Sysctl
+      ansible.builtin.copy:
+        src: ./confs/sysctl-local.conf
+        dest: /etc/sysctl.d/local.conf
+        mode: '0644'
+    - name: Restart sysctl
+      ansible.builtin.command: sysctl --system
+      register: myoutput
+      changed_when: myoutput.rc != 0
+      failed_when: myoutput.rc != 0
+    - name: Iptables v6
+      ansible.builtin.copy:
+        src: ./confs/iptables-rulesv6.conf
+        dest: /etc/iptables/rules.v6
+        mode: '0644'
+    - name: Iptables v4
+      ansible.builtin.copy:
+        src: ./confs/iptables-rulesv4.conf
+        dest: /etc/iptables/rules.v4
+        mode: '0644'
+    - name: Restart nefilter
+      ansible.builtin.service:
+        name: netfilter-persistent
+        state: restarted
+    - name: Restart docker
+      ansible.builtin.service:
+        name: docker
+        state: restarted
+    - name: Add restart-firewall script
+      ansible.builtin.copy:
+        src: ./confs/restart-firewall
+        dest: /usr/bin/restart-firewall
+        mode: '0744'
+    - name: Set hostname
+      ansible.builtin.shell:
+        cmd: hostnamectl set-hostname "{{ vm_host }}"
+        executable: /bin/bash
+    - name: SSH PasswordAuthentication no
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: ^#?\s{0,}PasswordAuthentication
+        line: PasswordAuthentication no
+    - name: SSH PermitRootLogin no
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: ^#?\s{0,}PermitRootLogin
+        line: PermitRootLogin no
+    - name: SSH restart
+      ansible.builtin.service:
+        name: sshd
+        state: restarted
