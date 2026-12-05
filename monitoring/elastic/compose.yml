@@ -1,0 +1,118 @@
+# ELK-стек: elasticsearch + kibana + logstash + metricbeat (пароли из .env).
+x-logging: &default-logging
+  driver: 'json-file'
+  options:
+    max-size: 500m
+    max-file: 3
+
+services:
+  elasticsearch:
+    container_name: elasticsearch
+    networks:
+      - nginx
+    image: elasticsearch:${STACK_VERSION}
+    volumes:
+      - ./certs:/usr/share/elasticsearch/config/certs
+      - /docker-volume/elastic/data:/usr/share/elasticsearch/data
+      - /docker-volume/elastic/backups:/usr/share/elasticsearch/backups
+      - ./elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml
+    expose:
+      - 9200
+    environment:
+      - node.name=elasticsearch
+      - discovery.type=single-node
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      - bootstrap.memory_lock=true
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=true
+      - xpack.security.http.ssl.key=certs/elasticsearch/elasticsearch.key
+      - xpack.security.http.ssl.certificate=certs/elasticsearch/elasticsearch.crt
+      - xpack.security.http.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/elasticsearch/elasticsearch.key
+      - xpack.security.transport.ssl.certificate=certs/elasticsearch/elasticsearch.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.license.self_generated.type=${LICENSE}
+    mem_limit: ${MEM_LIMIT}
+    restart: unless-stopped
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    logging: *default-logging
+
+  kibana:
+    container_name: kibana
+    networks:
+      - nginx
+    depends_on:
+      - elasticsearch
+    image: kibana:${STACK_VERSION}
+    volumes:
+      - ./certs:/usr/share/kibana/config/certs
+      - /docker-volume/elastic/kibana-data:/usr/share/kibana/data
+      - /deploy/docker-container-scripts/elasticsearch/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+      - /docker-volume/elastic/kibana-logs:/var/log
+    expose:
+      - 5601
+    environment:
+      - SERVERNAME=kibana
+      - ELASTICSEARCH_HOSTS=https://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=kibana_system
+      - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD}
+      - ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES=config/certs/ca/ca.crt
+      - SERVER_PUBLICBASEURL=https://kibana.example.com
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    mem_limit: 1024m
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD-SHELL', "curl -s -I http://localhost:5601 | grep -q 'HTTP/1.1 302 Found'"]
+      interval: 10s
+      timeout: 10s
+      retries: 120
+    logging: *default-logging
+
+  logstash:
+    image: logstash:${STACK_VERSION}
+    container_name: logstash
+    restart: unless-stopped
+    command:
+      - --config.reload.automatic
+    expose:
+      - 5044
+    environment:
+      - LOG_LEVEL=info
+      - LS_JAVA_OPTS=-Dlogstash.json.default_ex_max_size=104857600 -Dio.netty.maxDirectMemory=128m
+    volumes:
+      - ./certs:/usr/share/logstash/config/certs
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./logstash/geoip:/usr/share/logstash/geoip:ro
+      - ./logstash/logstash.yml:/usr/share/logstash/config/logstash.yml
+      - ./logstash/pipelines.yml:/usr/share/logstash/config/pipelines.yml
+    mem_limit: 2512m
+    depends_on:
+      - elasticsearch
+    networks:
+      - nginx
+    logging: *default-logging
+
+  metricbeat:
+    image: elastic/metricbeat:${STACK_VERSION}
+    command: ['metricbeat', '-e']
+    restart: unless-stopped
+    user: root
+    extra_hosts:
+      - example-gate-1:203.0.113.10
+      - example-gate-2:203.0.113.11
+    networks:
+      - nginx
+    volumes:
+      - ./metricbeat/data:/usr/share/metricbeat/data
+      - ./metricbeat/metricbeat.yml:/usr/share/metricbeat/metricbeat.yml:ro
+      - ./metricbeat/modules.d:/usr/share/metricbeat/modules.d:ro
+      - ./certs:/usr/share/metricbeat/certs:ro
+
+networks:
+  nginx:
+    external: true

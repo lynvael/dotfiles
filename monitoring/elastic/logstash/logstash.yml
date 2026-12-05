@@ -1,0 +1,7 @@
+log.level: ${LOG_LEVEL}
+xpack.management.logstash.poll_interval: 5s
+xpack.management.pipeline.id:
+  - main
+xpack.monitoring.elasticsearch.hosts:
+  - https://elasticsearch:9200
+xpack.monitoring.enabled: false

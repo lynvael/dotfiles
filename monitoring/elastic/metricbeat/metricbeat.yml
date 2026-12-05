@@ -1,0 +1,24 @@
+metricbeat.modules:
+  - module: beat
+    metricsets: ['stats']
+    period: 15s
+    hosts: ['http://example-gate-1:5066', 'http://example-gate-2:5066']
+
+setup.template:
+  name: 'metricbeat'
+  pattern: 'metricbeat-*'
+  enabled: true
+  overwrite: false
+
+output.elasticsearch:
+  hosts: ['https://elasticsearch:9200']
+  username: 'elastic'
+  password: 'changeme'
+  ssl:
+    certificate_authorities: ['/usr/share/metricbeat/certs/ca/ca.crt']
+  index: 'metricbeat-%{[agent.version]}-%{+yyyy.MM.dd}'
+
+setup.kibana:
+  host: 'http://kibana:5601'
+  username: 'kibana_system'
+  password: 'changeme'

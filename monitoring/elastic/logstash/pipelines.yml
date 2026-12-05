@@ -1,0 +1,2 @@
+- pipeline.id: example
+  path.config: '/usr/share/logstash/pipeline/example.conf'

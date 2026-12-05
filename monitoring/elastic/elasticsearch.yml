@@ -1,0 +1,14 @@
+cluster.name: 'docker-cluster'
+cluster.routing.allocation.disk.watermark.low: '90%'
+cluster.routing.allocation.disk.watermark.low.max_headroom: '100GB'
+cluster.routing.allocation.disk.watermark.high: '90%'
+cluster.routing.allocation.disk.watermark.high.max_headroom: '3GB'
+cluster.routing.allocation.disk.watermark.flood_stage: '90%'
+cluster.routing.allocation.disk.watermark.flood_stage.max_headroom: '1GB'
+cluster.routing.allocation.disk.watermark.flood_stage.frozen: '90%'
+cluster.routing.allocation.disk.watermark.flood_stage.frozen.max_headroom: '1G'
+network.host: 0.0.0.0
+search.max_buckets: 262144
+path:
+  repo:
+    - /usr/share/elasticsearch/backups
