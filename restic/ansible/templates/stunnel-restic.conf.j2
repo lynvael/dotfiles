@@ -1,0 +1,16 @@
+foreground = yes
+syslog = no
+debug = notice
+
+[restic-ssh]
+accept = 0.0.0.0:{{ restic_tls_port }}
+connect = 127.0.0.1:22
+{% if restic_tls_cert_mode == 'internal' %}
+cert = /etc/stunnel/restic-ssh.crt
+key = /etc/stunnel/restic-ssh.key
+{% else %}
+cert = {{ restic_tls_external_cert }}
+key = {{ restic_tls_external_key }}
+{% endif %}
+sslVersionMin = TLSv1.2
+options = NO_SSLv3

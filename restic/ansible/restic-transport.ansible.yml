@@ -1,0 +1,81 @@
+---
+# Транспорт до клиентов на сервере бэкапов: SSH-обвязка runner'а
+# (clients.conf, ssh_config, ключ в ssh-client, known_hosts) и stunnel-клиент
+# сервера (TLS-путь restic_external). Отдельный плейбук: обновить транспорт
+# при добавлении/изменении клиента, не трогая rest-server/Backrest/CIFS.
+# Тот же набор задач импортирует основной play restic-server.ansible.yml,
+# поэтому полный прогон не меняется.
+# Требует настроенного сервера: пользователь restic и его ключ уже созданы
+# (запустите restic-server.ansible.yml хотя бы один раз); CA — на контроллере
+# (restic-ca.ansible.yml или fallback).
+- name: Configure restic transport to clients
+  hosts: restic_servers
+  become: true
+  vars:
+    ansible_become_password: "{{ become_password | default('') }}"
+    restic_server_clients: "{{ groups['restic_clients'] | default([]) | sort }}"
+    restic_server_tls_clients: "{{ groups['restic_external'] | default([]) | sort }}"
+
+  tasks:
+    - name: Assert Debian family
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.os_family == 'Debian'
+        fail_msg: "Playbook supports Debian only"
+
+    - name: Assert restic clients are defined
+      ansible.builtin.assert:
+        that:
+          - restic_server_clients | length > 0
+        fail_msg: "No hosts in restic_clients group; add at least one client"
+
+    # Первый клиент — restic_server_tls_local_port_base, следующий — +1 и т.д.
+    - name: Build stunnel TLS port map
+      ansible.builtin.set_fact:
+        restic_server_tls_port_map: >-
+          {{ dict(restic_server_tls_clients | zip(
+            range(restic_server_tls_local_port_base | int,
+                  (restic_server_tls_local_port_base | int) + (restic_server_tls_clients | length)))) }}
+
+    # Полный прогон серверного плейбука создаёт пользователя и ключ раньше
+    # транспорта; standalone этого не делает — требуем настроенный сервер.
+    - name: Check restic server SSH key
+      ansible.builtin.stat:
+        path: "{{ restic_server_private_key_path }}"
+      register: restic_transport_key_stat
+
+    - name: Assert restic server is provisioned
+      ansible.builtin.assert:
+        that:
+          - restic_transport_key_stat.stat.exists
+        fail_msg: >-
+          {{ restic_server_private_key_path }} not found: run
+          restic-server.ansible.yml first, then repeat this playbook
+
+    # Рестарт Backrest делает хендлер; если контейнера ещё нет (например,
+    # серверный плейбук упал на сверке ключа до старта Backrest), рестарт
+    # пропускаем. Существующий, но остановленный контейнер будет запущен —
+    # так же ведёт себя хендлер основного плейбука.
+    - name: Check Backrest container exists
+      ansible.builtin.command:
+        cmd: docker inspect backrest
+      register: restic_transport_backrest
+      changed_when: false
+      failed_when: false
+
+    - name: Configure restic transport
+      ansible.builtin.import_tasks: tasks/restic-transport.yml
+
+  handlers:
+    - name: Restart restic-clients-stunnel
+      ansible.builtin.systemd:
+        name: restic-clients-stunnel.service
+        state: restarted
+        daemon_reload: true
+      when: restic_server_tls_clients | length > 0
+
+    - name: Restart Backrest container
+      ansible.builtin.command:
+        cmd: docker restart backrest
+      changed_when: true
+      when: restic_transport_backrest.rc == 0

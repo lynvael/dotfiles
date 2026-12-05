@@ -1,0 +1,14 @@
+# Timer автовосстановления после ребута (см. restic-boot-recover.service).
+# После успешного запуска сервис сам останавливает timer; на следующем
+# ребуте timer снова активен, потому что enabled.
+[Unit]
+Description=Retry restic CIFS mount after boot
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=restic-boot-recover.service
+
+[Install]
+WantedBy=timers.target

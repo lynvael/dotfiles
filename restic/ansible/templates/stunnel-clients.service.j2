@@ -1,0 +1,29 @@
+# stunnel client: TLS-туннели от сервера бэкапов к SSH-клиентам (fallback tls).
+# Конфиг: /etc/stunnel/restic/restic-clients.conf (0640 root:stunnel4).
+# Конфигурация в подкаталоге /etc/stunnel/restic/ — дистрибутивный
+# stunnel4.service (FILES="/etc/stunnel/*.conf") её не подхватывает.
+[Unit]
+Description=stunnel client for restic backup TLS paths
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stunnel4
+Group=stunnel4
+ExecStart=/usr/bin/stunnel4 /etc/stunnel/restic/restic-clients.conf
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

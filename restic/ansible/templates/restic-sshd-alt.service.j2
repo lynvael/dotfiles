@@ -1,0 +1,16 @@
+[Unit]
+Description=Alternate sshd for restic backup fallback
+After=network.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p /run/sshd
+ExecStartPre=/bin/chmod 0755 /run/sshd
+ExecStartPre=/usr/sbin/sshd -t
+ExecStart=/usr/sbin/sshd -D -p {{ restic_ssh_alt_port }} -o PidFile=/run/restic-sshd-alt.pid
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,57 @@
+# SSH-конфиг runner'а restic-backup-run.sh.
+# Файл монтируется в контейнер Backrest в /etc/ssh/ssh_config (файлом, ro).
+# Runner вызывает `ssh -F /etc/ssh/ssh_config <alias>`: пользовательский
+# ~/.ssh/config не читается.
+#
+# HostName — адрес клиента, разрешённый на контроллере (`ssh -G`):
+# ansible_host может быть алиасом из ssh config контроллера, который
+# на сервере не резолвится. HostKeyAlias/known_hosts остаются по
+# ansible_host.
+#
+# HostKeyAlias = ansible_host клиента: одна запись known_hosts
+# ({{ restic_server_known_hosts_file }}, в контейнере — /root/.ssh/known_hosts)
+# работает для всех путей клиента. TOFU нет — StrictHostKeyChecking yes.
+#
+# alt/tls-блоки создаются только для клиентов зоны restic_external;
+# остальным в clients.conf alt/tls-алиасы = direct-алиас.
+
+{% for client in restic_server_clients %}
+Host restic-{{ client | replace('_','-') }}-direct
+    HostName {{ restic_server_client_addresses[client] }}
+    Port 22
+    HostKeyAlias {{ hostvars[client].ansible_host | default(client) }}
+{% if client in restic_server_tls_clients %}
+Host restic-{{ client | replace('_','-') }}-alt
+    HostName {{ restic_server_client_addresses[client] }}
+    Port {{ hostvars[client].restic_ssh_alt_port | default(21337) }}
+    HostKeyAlias {{ hostvars[client].ansible_host | default(client) }}
+{% endif %}
+{% endfor %}
+{% for client in restic_server_tls_clients %}
+# TLS-путь: stunnel client на хосте ({{ restic_server_tls_port_map[client] }}),
+# из контейнера Backrest он доступен как host.docker.internal.
+Host restic-{{ client | replace('_','-') }}-tls
+    HostName host.docker.internal
+    Port {{ restic_server_tls_port_map[client] }}
+    HostKeyAlias {{ hostvars[client].ansible_host | default(client) }}
+{% endfor %}
+# Общий блок для всех алиасов restic-*.
+# IdentityFile — копия приватного ключа сервера бэкапов:
+# {{ restic_server_private_key_path }} -> /root/.ssh/{{ restic_server_private_key_path | basename }}
+# (root-owned 0600, в контейнере ro).
+Host restic-*
+    User restic
+    BatchMode yes
+    ConnectTimeout 10
+    ServerAliveInterval 30
+    ServerAliveCountMax 4
+    ExitOnForwardFailure yes
+    StrictHostKeyChecking yes
+    # TTY не нужен: на клиенте forced command и restrict (no-pty) в
+    # authorized_keys; иначе ssh из терминала печатает
+    # "PTY allocation request failed on channel 0".
+    RequestTTY no
+    # Только явный ключ, без перебора из ssh-agent (защита от
+    # Too many authentication failures).
+    IdentitiesOnly yes
+    IdentityFile /root/.ssh/{{ restic_server_private_key_path | basename }}

@@ -1,0 +1,26 @@
+[Unit]
+Description=restic rest-server backup repository storage
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ restic_server_data_dir }}
+
+[Service]
+Type=simple
+User=rest-server
+Group=rest-server
+ExecStart=/usr/local/bin/rest-server --path {{ restic_server_data_dir }} --listen {{ restic_server_rest_listen }} --append-only --private-repos --htpasswd-file {{ restic_server_htpasswd_file }}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths={{ restic_server_data_dir }}
+
+[Install]
+WantedBy=multi-user.target

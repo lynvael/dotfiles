@@ -1,0 +1,25 @@
+[Unit]
+Description=stunnel TLS wrapper for restic SSH
+After=network-online.target ssh.socket ssh.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stunnel4
+Group=stunnel4
+ExecStart=/usr/bin/stunnel4 /etc/stunnel/restic-ssh.conf
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

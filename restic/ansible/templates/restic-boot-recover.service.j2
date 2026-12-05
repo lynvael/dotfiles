@@ -1,0 +1,15 @@
+# Автовосстановление после ребута: CIFS-маунт может не успеть за сетью,
+# rest-server и docker падают по dependency, и systemd их не перезапускает.
+# Timer (restic-boot-recover.timer) раз в минуту запускает этот сервис:
+# пробуем mount, затем стартуем rest-server и docker. После успеха
+# ExecStartPost останавливает timer до следующего ребута.
+[Unit]
+Description=Recover restic CIFS mount and start rest-server/docker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+ExecStart=/bin/sh -c '/usr/bin/mountpoint -q {{ restic_server_data_dir }} || /usr/bin/timeout 10 /usr/bin/mount {{ restic_server_data_dir }}; /usr/bin/mountpoint -q {{ restic_server_data_dir }} && /usr/bin/systemctl start rest-server.service docker.service'
+ExecStartPost=/usr/bin/systemctl stop restic-boot-recover.timer

@@ -1,0 +1,35 @@
+services:
+  backrest:
+    image: ghcr.io/garethgeorge/backrest:{{ restic_server_backrest_version }}
+    container_name: backrest
+    hostname: backrest
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "{{ restic_server_backrest_dir }}/backrest/data:/data"
+      - "{{ restic_server_backrest_dir }}/backrest/config:/config"
+      - "{{ restic_server_backrest_dir }}/backrest/cache:/cache"
+      - "{{ restic_server_backrest_dir }}/backrest/tmp:/tmp"
+      - "{{ restic_server_ssh_client_dir }}:/root/.ssh:ro"
+      - /usr/local/bin/restic:/usr/local/bin/restic:ro
+      - /usr/local/bin/restic-backup-run.sh:/usr/local/bin/restic-backup-run.sh:ro
+      - "{{ restic_server_backup_dir }}:{{ restic_server_backup_dir }}:ro"
+      - "{{ restic_server_backup_dir }}/ssh/ssh_config:/etc/ssh/ssh_config:ro"
+      - "{{ restic_server_data_dir }}:/userdata"
+    environment:
+      - HOME=/root
+      - BACKREST_DATA=/data
+      - BACKREST_CONFIG=/config/config.json
+      - XDG_CACHE_HOME=/cache
+      - TMPDIR=/tmp
+      - TZ=Europe/Moscow
+      - BACKREST_RESTIC_COMMAND=/usr/local/bin/restic
+    restart: unless-stopped
+    # Тут можно использовать ports, если не нужен nginx, port рекомендую ставить в vars для сервера
+    # ports:
+    networks:
+      - nginx
+
+networks:
+  nginx:
+    external: true

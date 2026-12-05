@@ -1,0 +1,7 @@
+---
+# Секреты (файл зашифрован ansible-vault).
+# restic_rest_password — htpasswd-пароль для REST-URL в RESTIC_REPOSITORY.
+# restic_repo_password — пароль шифрования репозитория, попадёт в /home/restic/.resticpass.
+restic_rest_password: rest_password
+restic_repo_password: repo_password
+become_password: user_sudo_password

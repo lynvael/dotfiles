@@ -1,0 +1,4 @@
+---
+restic_repo: internal_example
+restic_tls_cert_mode: internal
+restic_tls_server_name: internal_example

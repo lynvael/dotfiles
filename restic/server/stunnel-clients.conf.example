@@ -1,0 +1,38 @@
+# Пример конфига stunnel client на сервере бэкапов. TLS-путь есть только у
+# клиентов зоны restic_external; internal-клиенты ходят по SSH напрямую.
+# ВНИМАНИЕ: реальный конфиг генерирует плейбук ansible/restic-server.ansible.yml
+# (шаблон stunnel-clients.conf.j2) — этот файл только образец секции.
+# Установка: /etc/stunnel/restic/restic-clients.conf, режим 0640 root:stunnel4.
+# Запуск: /usr/bin/stunnel4 /etc/stunnel/restic/restic-clients.conf
+# (отдельный systemd unit restic-clients-stunnel.service).
+#
+# Имя секции: <name из clients.conf>-ssh.
+#   accept  = 0.0.0.0:<локальный порт> — Port в ssh-алиасе restic-<client>-tls;
+#           0.0.0.0 нужен, чтобы порт был виден из контейнера Backrest
+#           (host-gateway); наружу его закрывает firewall.
+#   connect = <адрес клиента>:8443 — клиентский stunnel server.
+#   sni / checkHost = restic_tls_server_name (CN/SAN сертификата клиента).
+#
+# CAfile = /etc/stunnel/restic/ca-bundle.crt; сборка плейбуком (assemble):
+#   internal-сертификаты: системные CA + ~/.ansible/restic-tls/ca.crt
+#   external-сертификаты: достаточно системных CA
+#
+# verifyChain = no не использовать: TLS-плечо обязано проверять сертификат.
+
+foreground = yes
+syslog = no
+debug = notice
+sslVersionMin = TLSv1.2
+
+[external_example-ssh]
+client = yes
+accept = 0.0.0.0:6101
+connect = 203.0.113.10:8443
+sni = example.com
+verifyChain = yes
+CAfile = /etc/stunnel/restic/ca-bundle.crt
+checkHost = example.com
+
+# sni/checkHost = restic_tls_server_name ЭТОГО клиента (CN/SAN его
+# сертификата), а не обязательно connect-хост: здесь example.com, хотя
+# connect = 203.0.113.10:8443. Второй клиент — своя секция и свой порт (6102).

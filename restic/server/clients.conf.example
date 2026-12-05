@@ -1,0 +1,6 @@
+# name|direct_alias|alt_alias|tls_alias|tunnel_port|rest_target
+# rest_target = host.docker.internal:8000: reverse-туннель из контейнера
+# Backrest до rest-server на хосте (host-gateway).
+# internal_example: fallback нет — alt/tls-алиасы = direct.
+internal_example|restic-internal-direct|restic-internal-direct|restic-internal-direct|18000|host.docker.internal:8000
+external_example|restic-external-direct|restic-external-alt|restic-external-tls|18000|host.docker.internal:8000
