@@ -1,0 +1,28 @@
+# Минимальный single-binary Tempo 3.x: локальное хранилище + приём OTLP.
+server:
+  http_listen_port: 3200
+  log_level: info
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/traces
+    wal:
+      path: /var/tempo/wal
+
+backend_worker:
+  compaction:
+    block_retention: 48h
+
+usage_report:
+  reporting_enabled: false

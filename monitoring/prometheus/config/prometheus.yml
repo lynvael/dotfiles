@@ -1,0 +1,158 @@
+# Пример scrape-конфигурации: example-* и 203.0.113.x — плейсхолдеры, замените на свои хосты.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  external_labels:
+    env: 'prod'
+
+scrape_configs:
+  - job_name: 'node_exporter_job'
+    static_configs:
+      - targets:
+          [
+            'node_exporter:9100',
+            'example-1:9100',
+            'example-2:9100',
+          ]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_node_exporter'
+
+  - job_name: 'node_exporter_worker_job'
+    static_configs:
+      - targets: ['example-1:9105']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_prod_worker'
+
+  - job_name: 'node_exporter_worker_job_test'
+    static_configs:
+      - targets: ['example-1:9106']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_test_worker'
+
+  - job_name: 'node_exporter_rabbit_job_test'
+    static_configs:
+      - targets: ['example-1:9108']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_test_rabbit'
+
+  - job_name: 'node_exporter_rabbit_job'
+    static_configs:
+      - targets: ['example-1:9107']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_prod_rabbit'
+
+  - job_name: 'cadvisor_job'
+    static_configs:
+      - targets:
+          [
+            'example-1:9110',
+            'example-2:9110',
+          ]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_cadvisor'
+
+  - job_name: 'php_fpm_job'
+    static_configs:
+      - targets: ['example-app-1:9253']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_php_fpm'
+
+  - job_name: 'mysql_job'
+    static_configs:
+      - targets: ['example-db-1:9104']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_mysql'
+
+  - job_name: 'windows_exporter_job'
+    static_configs:
+      - targets: ['example-3:9182']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_windows_exporter'
+
+  - job_name: 'oracle_exporter_job'
+    static_configs:
+      - targets: ['example-db-2:9161']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_oracle_exporter'
+
+  - job_name: 'oracle_exporter_job_test'
+    static_configs:
+      - targets: ['example-db-3:9162']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_oracle_exporter_test'
+
+  - job_name: 'postgres_exporter_job'
+    static_configs:
+      - targets: ['example-db-1:9187', 'example-db-2:9187', 'example-db-3:9187']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_postgres_exporter'
+
+  - job_name: 'nvidia_gpu_exporter_job'
+    static_configs:
+      - targets: ['example-gpu-1:9835']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        regex: '^([^:]+)(?::\d+)?$'
+        replacement: '${1}_nvidia_gpu'
+
+  - job_name: 'oracle-auth-service'
+    static_configs:
+      - targets: ['example-auth-1', 'example-auth-2']
+
+  - job_name: 'example-app'
+    static_configs:
+      - targets: ['example-app-test', 'example-app']
+
+  - job_name: 'crm'
+    static_configs:
+      - targets: ['203.0.113.20:8551']
+
+  - job_name: 'vllm'
+    static_configs:
+      - targets: ['example-gpu-1:11080']
+    authorization:
+      type: Bearer
+      credentials: 'changeme'
+  - job_name: 'vllm_agent'
+    static_configs:
+      - targets: ['example-gpu-1:12080']
+    authorization:
+      type: Bearer
+      credentials: 'changeme'

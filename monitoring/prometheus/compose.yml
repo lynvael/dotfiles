@@ -1,0 +1,48 @@
+x-logging: &default-logging
+  driver: 'json-file'
+  options:
+    max-size: 50m
+    max-file: 3
+
+services:
+  alertmanager:
+    image: prom/alertmanager:v0.33.1
+    user: 'root:root'
+    volumes:
+      - ./alertmanager/:/etc/alertmanager/
+    container_name: alertmanager
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/alertmanager/config.yml'
+      - '--storage.path=/etc/alertmanager/data'
+    networks:
+      - nginx
+    logging: *default-logging
+  prometheus:
+    image: prom/prometheus:v3.13.1
+    user: '1000:1000'
+    container_name: prometheus
+    expose:
+      - 9090
+    restart: unless-stopped
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./config/alert.rules:/etc/prometheus/alert.rules
+      - ./certs:/etc/prometheus/certs
+      - ./config/web.yml:/etc/prometheus/web.yml
+      - ./data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.config.file=/etc/prometheus/web.yml
+      - --storage.tsdb.retention.time=365d
+      - --storage.tsdb.retention.size=420GB
+      - --enable-feature=auto-reload-config
+      - --config.auto-reload-interval=30s
+    networks:
+      - nginx
+    logging: *default-logging
+
+networks:
+  nginx:
+    external: true

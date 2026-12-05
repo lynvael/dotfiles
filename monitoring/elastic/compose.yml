@@ -113,6 +113,38 @@ services:
       - ./metricbeat/modules.d:/usr/share/metricbeat/modules.d:ro
       - ./certs:/usr/share/metricbeat/certs:ro
 
+  redis:
+    image: redis:8.0.3
+    container_name: redis
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_USER=root
+      - REDIS_USER_PASSWORD=${REDIS_USER_PASSWORD}
+    ports:
+      - 6379:6379
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./redisdata:/data
+    deploy:
+      resources:
+        limits:
+          memory: 1512M
+        reservations:
+          memory: 256M
+    command:
+      - /bin/sh
+      - -c
+      - redis-server --maxmemory 1024mb --maxmemory-policy volatile-lru --requirepass "$${REDIS_PASSWORD:?REDIS_PASSWORD variable is not set}" --timeout 300
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '$REDIS_PASSWORD', 'ping']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - nginx
+    logging: *default-logging
+
 networks:
   nginx:
     external: true

@@ -1,0 +1,23 @@
+global:
+  smtp_smarthost: 'smtp.example.com:587' # адрес и порт SMTP-сервера
+  smtp_from: 'alertmanager@example.com' # адрес отправителя
+  smtp_auth_username: 'alertmanager-user' # имя пользователя для аутентификации
+  smtp_auth_password: 'your-secret-password' # пароль или app-пароль
+  smtp_require_tls: true # рекомендовано для порта 587 (STARTTLS)
+  smtp_hello: 'localhost' # hostname для SMTP-представления
+
+route:
+  group_by: ['alertname']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 1h
+  receiver: 'email-notifications' # должно совпадать с именем в списке receivers
+
+receivers:
+  - name: 'email-notifications'
+    email_configs:
+      - to: 'admin@example.com' # адрес получателя
+        # при необходимости можно
+        # переопределить глобальные настройки:
+        # from: 'overridden-sender@example.com'
+        # smarthost: 'another-smtp.com:587'

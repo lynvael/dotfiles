@@ -1,0 +1,25 @@
+services:
+  tempo:
+    image: grafana/tempo:3.1.1
+    container_name: tempo
+    user: '1000:1000'
+    restart: unless-stopped
+    command: ['-config.file=/etc/tempo/tempo.yml']
+    expose:
+      - 3200 # HTTP API для Grafana
+      - 4317 # OTLP gRPC (внутренний, для nginx/будущего использования)
+      - 4318 # OTLP HTTP (через nginx)
+    volumes:
+      - ./config/tempo.yml:/etc/tempo/tempo.yml:ro
+      - ./data:/var/tempo
+    networks:
+      - nginx
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: 3
+
+networks:
+  nginx:
+    external: true

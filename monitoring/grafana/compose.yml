@@ -1,0 +1,28 @@
+x-logging: &default-logging
+  driver: 'json-file'
+  options:
+    max-size: 50m
+    max-file: 3
+
+services:
+  grafana:
+    image: grafana/grafana:13.1
+    container_name: grafana
+    expose:
+      - 3000
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /deploy/monitoring/grafana/data/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - /deploy/monitoring/grafana/data/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - /deploy/monitoring/grafana/data/storage:/var/lib/grafana
+    networks:
+      - nginx
+    logging: *default-logging
+
+networks:
+  nginx:
+    external: true

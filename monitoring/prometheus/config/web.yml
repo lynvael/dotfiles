@@ -1,0 +1,4 @@
+# bcrypt-хеши паролей basic-auth; сгенерировать новый: htpasswd -nB user (или docker run --rm httpd:2.4 htpasswd -nB user)
+basic_auth_users:
+  admin: $2b$12$WqcWbHQDow39yOEcTWW0/eO1mdD6Sw9hIrSSVRAiW6mU9ZIY24Jdi
+  datasource: $2b$12$1obfIMt3peos1fZjS/SJh.bgkqeai9dJznA0uQvoR5icDHPOrfoyy
