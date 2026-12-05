@@ -1,0 +1,2 @@
+# Обновление сертов каждый месяц
+0 0 1 * * /usr/bin/docker compose -f /deploy/certbot/compose.yml up

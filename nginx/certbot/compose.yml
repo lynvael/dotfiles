@@ -1,0 +1,18 @@
+services:
+  certbot:
+    image: certbot-docker
+    container_name: certbot
+    build: .
+    expose:
+      - 80
+    environment:
+      - DOMAIN_EMAIL=admin@example.com
+      - DOMAIN_URL=example.com
+    volumes:
+      - /deploy/etc-nginx/certs:/etc/nginx/certs
+    networks:
+      - nginx
+
+networks:
+  nginx:
+    external: true
