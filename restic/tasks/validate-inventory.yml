@@ -1,0 +1,113 @@
+---
+# Общая валидация inventory для site.clients.yml и site.server.yml.
+# Scope задаёт вызывающая сторона: restic_inventory_scope = clients | server.
+- name: Assert inventory scope is valid
+  ansible.builtin.assert:
+    that:
+      - >-
+        restic_inventory_scope is defined
+        and restic_inventory_scope in ['clients', 'server']
+    fail_msg: "Задайте restic_inventory_scope: clients (для клиентов) или server (для сервера бэкапов)"
+  run_once: true
+  delegate_to: localhost
+
+- name: Assert restic_clients group exists and is not empty
+  ansible.builtin.assert:
+    that:
+      - groups['restic_clients'] | default([]) | length > 0
+    fail_msg: "Группа restic_clients отсутствует или пуста: добавьте хотя бы одного клиента в inventory.yml"
+  run_once: true
+  delegate_to: localhost
+
+- name: Assert clients define restic_repo
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].restic_repo is defined
+    fail_msg: >-
+      Client {{ item }}: задайте restic_repo (имя репозитория на сервере бэкапов)
+      в host_vars/{{ item }}/vars.yml
+  run_once: true
+  delegate_to: localhost
+  loop: "{{ groups['restic_clients'] | default([]) }}"
+
+- name: Assert clients define restic_repo_password
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].restic_repo_password is defined
+    fail_msg: >-
+      Client {{ item }}: задайте restic_repo_password (пароль репозитория — секрет)
+      в host_vars/{{ item }}/vault.yml
+  run_once: true
+  delegate_to: localhost
+  loop: "{{ groups['restic_clients'] | default([]) }}"
+
+- name: Assert clients define restic_rest_password
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].restic_rest_password is defined
+    fail_msg: >-
+      Client {{ item }}: задайте restic_rest_password (пароль REST — секрет)
+      в host_vars/{{ item }}/vault.yml
+  run_once: true
+  delegate_to: localhost
+  loop: "{{ groups['restic_clients'] | default([]) }}"
+
+# Дубли имён репозиториев дали бы в htpasswd две записи под одним именем:
+# клиент получил бы чужой пароль и 401.
+- name: Assert restic repository names are unique
+  ansible.builtin.assert:
+    that:
+      - >-
+        groups['restic_clients'] | default([]) | length
+        == groups['restic_clients'] | default([]) | map('extract', hostvars)
+        | map(attribute='restic_repo') | list | unique | length
+    fail_msg: "Среди restic_clients есть дубли restic_repo: имена репозиториев должны быть уникальны"
+  run_once: true
+  delegate_to: localhost
+
+- name: Assert restic_servers group exists and is not empty
+  ansible.builtin.assert:
+    that:
+      - groups['restic_servers'] | default([]) | length > 0
+    fail_msg: "Группа restic_servers отсутствует или пуста: добавьте сервер бэкапов в inventory.yml"
+  when: restic_inventory_scope == 'server'
+  run_once: true
+  delegate_to: localhost
+
+- name: Assert restic_server_public_key is defined
+  ansible.builtin.assert:
+    that:
+      - restic_server_public_key is defined
+    fail_msg: "restic_server_public_key не задан: укажите публичный ключ сервера бэкапов в all.vars inventory.yml"
+  run_once: true
+  delegate_to: localhost
+
+- name: Assert external clients define valid restic_tls_cert_mode
+  ansible.builtin.assert:
+    that:
+      - >-
+        hostvars[item].restic_tls_cert_mode is defined
+        and hostvars[item].restic_tls_cert_mode in ['internal', 'external']
+    fail_msg: >-
+      Client {{ item }}: задайте restic_tls_cert_mode (internal или external)
+      в host_vars/{{ item }}/vars.yml
+  when: restic_inventory_scope == 'clients'
+  run_once: true
+  delegate_to: localhost
+  loop: "{{ groups['restic_external'] | default([]) }}"
+
+- name: Assert external clients define TLS certificate and key
+  ansible.builtin.assert:
+    that:
+      - >-
+        hostvars[item].restic_tls_external_cert is defined
+        and hostvars[item].restic_tls_external_key is defined
+    fail_msg: >-
+      Client {{ item }}: в режиме external задайте пути restic_tls_external_cert
+      и restic_tls_external_key в host_vars/{{ item }}/vars.yml
+  when:
+    - restic_inventory_scope == 'clients'
+    - hostvars[item].restic_tls_cert_mode == 'external'
+  run_once: true
+  delegate_to: localhost
+  loop: "{{ groups['restic_external'] | default([]) }}"

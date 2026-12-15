@@ -1,0 +1,23 @@
+---
+# Имя подрепозитория на сервере бэкапов (совпадает с htpasswd-пользователем) — не секрет.
+restic_repo: internal_example
+
+# --- Fallback-подключение: альтернативный SSH-порт 21337 и TLS 8443 ---
+# Хост в зоне restic_internal (только SSH :22), fallback ему не настраивается;
+# переменные ниже относятся к зоне restic_external (роль restic_fallback,
+# site.clients.yml).
+
+# Режим TLS-сертификата (не путать с зоной сервера):
+#   internal — сертификат выпускает наш CA на контроллере (по умолчанию);
+#   external — использовать существующий cert/key на клиенте.
+restic_tls_cert_mode: internal
+
+# CN/SAN сертификата. Для internal можно оставить internal_example;
+# для external здесь должен быть домен из сертификата.
+restic_tls_server_name: internal_example
+
+# Пример external-режима (раскомментировать, когда будут известны пути и домен):
+# restic_tls_cert_mode: external
+# restic_tls_external_cert: /etc/letsencrypt/live/example.com/fullchain.pem
+# restic_tls_external_key: /etc/letsencrypt/live/example.com/privkey.pem
+# restic_tls_server_name: example.com

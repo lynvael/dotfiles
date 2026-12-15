@@ -1,0 +1,12 @@
+---
+- name: Restart restic-ssh-stunnel
+  ansible.builtin.systemd:
+    name: restic-ssh-stunnel.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart restic-sshd-alt
+  ansible.builtin.systemd:
+    name: restic-sshd-alt.service
+    state: restarted
+    daemon_reload: true

@@ -1,0 +1,20 @@
+---
+- name: Validate inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tags: always
+  tasks:
+    - name: Validate server inventory
+      ansible.builtin.import_tasks: tasks/validate-inventory.yml
+      vars:
+        restic_inventory_scope: server
+
+- name: Configure restic backup server
+  hosts: restic_servers
+  become: true
+  vars:
+    ansible_become_password: "{{ become_password | default('') }}"
+  roles:
+    - restic_server

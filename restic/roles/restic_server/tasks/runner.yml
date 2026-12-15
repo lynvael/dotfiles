@@ -1,0 +1,13 @@
+---
+- name: Deploy restic-backup-run.sh
+  ansible.builtin.copy:
+    src: restic-backup-run.sh
+    dest: /usr/local/bin/restic-backup-run.sh
+    owner: root
+    group: root
+    mode: "0750"
+  notify: Restart Backrest container
+
+- name: Configure restic transport to clients
+  ansible.builtin.import_tasks: transport.yml
+  tags: transport

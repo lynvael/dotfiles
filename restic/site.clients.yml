@@ -1,0 +1,39 @@
+---
+- name: Validate inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tags: always
+  tasks:
+    - name: Validate clients inventory
+      ansible.builtin.import_tasks: tasks/validate-inventory.yml
+      vars:
+        restic_inventory_scope: clients
+
+- name: Ensure restic TLS CA
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  roles:
+    - role: restic_ca
+      tags: ca
+
+- name: Configure restic clients
+  hosts: restic_clients
+  become: true
+  vars:
+    ansible_become_password: "{{ become_password | default('') }}"
+  roles:
+    - role: restic_client
+      tags: client
+
+- name: Configure restic fallback for external clients
+  hosts: restic_external
+  become: true
+  vars:
+    ansible_become_password: "{{ become_password | default('') }}"
+  roles:
+    - role: restic_fallback
+      tags: fallback

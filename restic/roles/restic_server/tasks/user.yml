@@ -1,0 +1,123 @@
+---
+# Пользователь restic на сервере: ключ для подключения к клиентам и админские
+# ключи из restic_server_user_ssh_keys. password_lock: вход только по ключу;
+# groups: "" — снять всё дополнительное членство, включая sudo.
+- name: Create restic user
+  ansible.builtin.user:
+    name: "{{ restic_server_ssh_user }}"
+    shell: /bin/bash
+    create_home: true
+    state: present
+    password_lock: true
+    groups: ""
+  register: restic_server_user
+
+- name: Assert restic user home matches restic_server_ssh_home
+  ansible.builtin.assert:
+    that:
+      - restic_server_user.home == restic_server_ssh_home
+    fail_msg: >-
+      User {{ restic_server_ssh_user }} has home {{ restic_server_user.home }},
+      expected {{ restic_server_ssh_home }}. Move the home or set
+      restic_server_ssh_home in host_vars/restic-server/vars.yml
+
+# group берём как GID (restic_server_user.group) — число из passwd, не имя:
+# не зависим от существования одноимённой группы.
+- name: Create restic user SSH directory
+  ansible.builtin.file:
+    path: "{{ restic_server_ssh_home }}/.ssh"
+    state: directory
+    owner: "{{ restic_server_ssh_user }}"
+    group: "{{ restic_server_user.group }}"
+    mode: "0700"
+
+# Ключ генерируется на сервере при первом прогоне: приватная половина уходит
+# в ssh-client раннера, публичную оператор вписывает в
+# restic_server_public_key (inventory.yml).
+- name: Generate restic user SSH key if missing
+  ansible.builtin.command:
+    argv:
+      - ssh-keygen
+      - -t
+      - ed25519
+      - -N
+      - ""
+      - -C
+      - "restic@{{ inventory_hostname }}"
+      - -f
+      - "{{ restic_server_private_key_path }}"
+    creates: "{{ restic_server_private_key_path }}"
+
+# ssh-keygen выполняется от root — приводим владельца/права ключа к
+# managed-состоянию (идемпотентно; для уже существующего ключа — no-op).
+- name: Ensure restic private key ownership and permissions
+  ansible.builtin.file:
+    path: "{{ restic_server_private_key_path }}"
+    owner: "{{ restic_server_ssh_user }}"
+    group: "{{ restic_server_user.group }}"
+    mode: "0600"
+
+- name: Check restic server SSH key
+  ansible.builtin.stat:
+    path: "{{ restic_server_private_key_path }}"
+  register: restic_server_ssh_key_stat
+
+- name: Assert restic server SSH key exists
+  ansible.builtin.assert:
+    that:
+      - restic_server_ssh_key_stat.stat.exists
+      - restic_server_ssh_key_stat.stat.isreg
+      - restic_server_ssh_key_stat.stat.mode in ['0600', '0400']
+    fail_msg: >-
+      SSH private key {{ restic_server_private_key_path }} not found
+      or has wrong permissions (expected 0600 or 0400)
+
+- name: Check restic server SSH key passphrase
+  ansible.builtin.command:
+    cmd: ssh-keygen -y -P '' -f {{ restic_server_private_key_path }}
+  register: restic_server_ssh_key_pub
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Assert restic server SSH key has no passphrase
+  ansible.builtin.assert:
+    that:
+      - restic_server_ssh_key_pub.rc == 0
+    fail_msg: "SSH private key {{ restic_server_private_key_path }} requires a passphrase; use a key without one"
+
+# Первый прогон осознанно падает здесь: только что сгенерированный публичный
+# ключ ещё не вписан в inventory — скопируйте его из вывода debug выше.
+- name: Show actual restic public key when it differs from inventory
+  ansible.builtin.debug:
+    msg: >-
+      Public key of {{ restic_server_private_key_path }} differs from
+      restic_server_public_key. Paste it into inventory.yml (all.vars):
+      restic_server_public_key: "{{ restic_server_ssh_key_pub.stdout }}"
+  when: restic_server_ssh_key_pub.stdout.split()[:2] != restic_server_public_key.split()[:2]
+
+- name: Assert SSH key matches restic_server_public_key
+  ansible.builtin.assert:
+    that:
+      - restic_server_ssh_key_pub.stdout.split()[:2] == restic_server_public_key.split()[:2]
+    fail_msg: >-
+      Публичный ключ, восстановленный из {{ restic_server_private_key_path }},
+      не совпадает с restic_server_public_key в inventory.yml. Скопируйте
+      публичный ключ, напечатанный выше, в restic_server_public_key
+      (all.vars в inventory.yml) и повторите прогон
+
+- name: Assert restic user SSH keys are defined
+  ansible.builtin.assert:
+    that:
+      - restic_server_user_ssh_keys | length > 0
+    fail_msg: >-
+      restic_server_user_ssh_keys is empty; add at least one public key
+      for SSH login as {{ restic_server_ssh_user }}
+
+- name: Install restic user SSH keys
+  ansible.builtin.copy:
+    content: "{{ restic_server_user_ssh_keys | join('\n') }}\n"
+    dest: "{{ restic_server_ssh_home }}/.ssh/authorized_keys"
+    owner: "{{ restic_server_ssh_user }}"
+    group: "{{ restic_server_user.group }}"
+    mode: "0600"

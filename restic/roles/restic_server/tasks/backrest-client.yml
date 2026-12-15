@@ -1,0 +1,258 @@
+---
+# Один клиент: AddRepo + триггер-план <client>_plan (только если его ещё нет;
+# тайминг ставит оператор в UI). AddRepo инкрементит modno — GetConfig строго
+# после него; resp-файлы с префиксом клиента: curl не трогает --output при сбое.
+
+- name: Set Backrest client facts
+  ansible.builtin.set_fact:
+    restic_backrest_client: "{{ item }}"
+    restic_backrest_repo: "{{ hostvars[item].restic_repo }}"
+    restic_backrest_plan_id: "{{ item }}_plan"
+
+- name: Assert client repository password is defined
+  ansible.builtin.assert:
+    that:
+      - hostvars[restic_backrest_client].restic_repo_password is defined
+    fail_msg: >-
+      Client {{ restic_backrest_client }}: set restic_repo_password in
+      host_vars/{{ restic_backrest_client }}/vault.yml
+
+- name: Copy AddRepo request body
+  ansible.builtin.copy:
+    content: >-
+      {{ {'repo': {'id': restic_backrest_repo,
+                   'uri': '/userdata/' ~ restic_backrest_repo,
+                   'password': hostvars[restic_backrest_client].restic_repo_password}} | to_json }}
+    dest: "{{ restic_backrest_tmp.path }}/addrepo.body.json"
+    mode: "0600"
+  no_log: true
+
+- name: Copy AddRepo curl config
+  ansible.builtin.copy:
+    content: |
+      url = "{{ restic_server_backrest_api_url }}/v1.Backrest/AddRepo"
+      header = "Content-Type: application/json"
+      header = "Authorization: Basic {{ restic_backrest_auth_header }}"
+      data = "@{{ restic_backrest_tmp.path }}/addrepo.body.json"
+    dest: "{{ restic_backrest_tmp.path }}/curl-addrepo.conf"
+    mode: "0600"
+  no_log: true
+
+- name: Register repository via AddRepo
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --silent
+      - --show-error
+      - --config
+      - "{{ restic_backrest_tmp.path }}/curl-addrepo.conf"
+      - --output
+      - "{{ restic_backrest_tmp.path }}/{{ restic_backrest_client }}-addrepo.resp.json"
+      - --write-out
+      - "%{http_code}"
+  register: restic_backrest_addrepo
+  changed_when: false
+  failed_when: false
+
+# При транспортной ошибке curl файл ответа не создаётся — slurp может
+# упасть: failed_when: false, дальше content читается с защитой по умолчанию.
+- name: Read AddRepo response body
+  ansible.builtin.slurp:
+    src: "{{ restic_backrest_tmp.path }}/{{ restic_backrest_client }}-addrepo.resp.json"
+  register: restic_backrest_addrepo_resp
+  failed_when: false
+  no_log: true
+
+- name: Show AddRepo error response (diagnostics)
+  ansible.builtin.debug:
+    msg: "{{ restic_backrest_addrepo_resp.content | default('') | b64decode }}"
+  when: restic_backrest_addrepo.stdout | trim != '200'
+
+- name: Assert AddRepo returned HTTP 200
+  ansible.builtin.assert:
+    that:
+      - restic_backrest_addrepo.rc == 0
+      - restic_backrest_addrepo.stdout | trim == '200'
+    fail_msg: >-
+      Backrest AddRepo for {{ restic_backrest_repo }} failed (curl rc
+      {{ restic_backrest_addrepo.rc }}, HTTP
+      {{ restic_backrest_addrepo.stdout | trim }}); error body printed above
+      if present
+
+# Ответ AddRepo — весь конфиг: раскладываем его (no_log: пароли репозиториев
+# в открытом виде) и проверяем, что репозиторий действительно появился.
+- name: Parse AddRepo response
+  ansible.builtin.set_fact:
+    restic_backrest_config: "{{ restic_backrest_addrepo_resp.content | b64decode | from_json }}"
+  no_log: true
+
+- name: Assert repository is present in Backrest config
+  ansible.builtin.assert:
+    that:
+      - >-
+        restic_backrest_config.repos | default([], true)
+        | selectattr('id', 'equalto', restic_backrest_repo) | list | length > 0
+    fail_msg: >-
+      Backrest config has no repository {{ restic_backrest_repo }} after a
+      successful AddRepo; check backrest container logs
+
+- name: Report repository registered
+  ansible.builtin.debug:
+    msg: >-
+      Repository {{ restic_backrest_repo }} registered in Backrest for
+      client {{ restic_backrest_client }}
+
+# GetConfig — строго после AddRepo (AddRepo инкрементит modno).
+- name: Get current Backrest config
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --silent
+      - --show-error
+      - --config
+      - "{{ restic_backrest_tmp.path }}/curl-getconfig.conf"
+      - --output
+      - "{{ restic_backrest_tmp.path }}/{{ restic_backrest_client }}-getconfig.resp.json"
+      - --write-out
+      - "%{http_code}"
+  register: restic_backrest_getconfig
+  changed_when: false
+  failed_when: false
+
+- name: Read GetConfig response body
+  ansible.builtin.slurp:
+    src: "{{ restic_backrest_tmp.path }}/{{ restic_backrest_client }}-getconfig.resp.json"
+  register: restic_backrest_getconfig_resp
+  failed_when: false
+  no_log: true
+
+- name: Show GetConfig error response (diagnostics)
+  ansible.builtin.debug:
+    msg: "{{ restic_backrest_getconfig_resp.content | default('') | b64decode }}"
+  when: restic_backrest_getconfig.stdout | trim != '200'
+
+- name: Assert GetConfig returned HTTP 200
+  ansible.builtin.assert:
+    that:
+      - restic_backrest_getconfig.rc == 0
+      - restic_backrest_getconfig.stdout | trim == '200'
+    fail_msg: >-
+      Backrest GetConfig failed (curl rc {{ restic_backrest_getconfig.rc }},
+      HTTP {{ restic_backrest_getconfig.stdout | trim }}); error body printed
+      above if present
+
+- name: Parse GetConfig response
+  ansible.builtin.set_fact:
+    restic_backrest_plan_config: "{{ restic_backrest_getconfig_resp.content | b64decode | from_json }}"
+  no_log: true
+
+# План с существующим id не трогаем: тайминг (расписание) оператор ставит
+# руками в UI; перезапись сбросила бы его правки.
+- name: Check whether trigger plan exists
+  ansible.builtin.set_fact:
+    restic_backrest_plan_exists: >-
+      {{ (restic_backrest_plan_config.plans | default([], true)
+          | selectattr('id', 'equalto', restic_backrest_plan_id) | list | length) > 0 }}
+  no_log: true
+
+# Имена полей плана — каноничные protojson-имена из proto v1.14.1:
+# onError и actionCommand (в proto — snake_case c json_name).
+- name: Build config with new trigger plan
+  ansible.builtin.set_fact:
+    restic_backrest_new_config: >-
+      {{ restic_backrest_plan_config | combine({'plans':
+         (restic_backrest_plan_config.plans | default([], true)) + [
+           {'id': restic_backrest_plan_id,
+            'repo': restic_backrest_repo,
+            'paths': ['/dev/null'],
+            'schedule': {'disabled': true},
+            'hooks': [{'conditions': ['CONDITION_SNAPSHOT_START'],
+                       'onError': 'ON_ERROR_FATAL',
+                       'actionCommand': {'command':
+                         '/usr/local/bin/restic-backup-run.sh '
+                         ~ restic_backrest_client}}]}] }) }}
+  no_log: true
+  when: not restic_backrest_plan_exists
+
+- name: Copy SetConfig request body
+  ansible.builtin.copy:
+    content: "{{ restic_backrest_new_config | to_json }}"
+    dest: "{{ restic_backrest_tmp.path }}/setconfig.body.json"
+    mode: "0600"
+  no_log: true
+  when: not restic_backrest_plan_exists
+
+- name: Copy SetConfig curl config
+  ansible.builtin.copy:
+    content: |
+      url = "{{ restic_server_backrest_api_url }}/v1.Backrest/SetConfig"
+      header = "Content-Type: application/json"
+      header = "Authorization: Basic {{ restic_backrest_auth_header }}"
+      data = "@{{ restic_backrest_tmp.path }}/setconfig.body.json"
+    dest: "{{ restic_backrest_tmp.path }}/curl-setconfig.conf"
+    mode: "0600"
+  no_log: true
+  when: not restic_backrest_plan_exists
+
+- name: Create trigger plan via SetConfig
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --silent
+      - --show-error
+      - --config
+      - "{{ restic_backrest_tmp.path }}/curl-setconfig.conf"
+      - --output
+      - "{{ restic_backrest_tmp.path }}/{{ restic_backrest_client }}-setconfig.resp.json"
+      - --write-out
+      - "%{http_code}"
+  register: restic_backrest_setconfig
+  # 200 от SetConfig — реальное изменение конфига (задача и так только
+  # при создании отсутствующего плана).
+  changed_when: restic_backrest_setconfig.rc == 0 and restic_backrest_setconfig.stdout | trim == '200'
+  failed_when: false
+  when: not restic_backrest_plan_exists
+
+- name: Read SetConfig response body
+  ansible.builtin.slurp:
+    src: "{{ restic_backrest_tmp.path }}/{{ restic_backrest_client }}-setconfig.resp.json"
+  register: restic_backrest_setconfig_resp
+  failed_when: false
+  no_log: true
+  when: not restic_backrest_plan_exists
+
+- name: Show SetConfig error response (diagnostics)
+  ansible.builtin.debug:
+    msg: "{{ restic_backrest_setconfig_resp.content | default('') | b64decode }}"
+  when:
+    - not restic_backrest_plan_exists
+    - restic_backrest_setconfig.stdout | trim != '200'
+
+# При != 200 тело ошибки напечатано выше; рассинхрон modno возможен только при
+# гонке с другими правками в UI (конфиг перечитывается после AddRepo).
+- name: Assert SetConfig returned HTTP 200
+  ansible.builtin.assert:
+    that:
+      - restic_backrest_setconfig.rc == 0
+      - restic_backrest_setconfig.stdout | trim == '200'
+    fail_msg: >-
+      Backrest SetConfig for {{ restic_backrest_plan_id }} failed (curl rc
+      {{ restic_backrest_setconfig.rc }}, HTTP
+      {{ restic_backrest_setconfig.stdout | trim }}); error body printed above
+      if present; on "config modno mismatch" re-run the playbook
+  when: not restic_backrest_plan_exists
+
+- name: Report trigger plan created
+  ansible.builtin.debug:
+    msg: >-
+      План {{ restic_backrest_plan_id }} создан для клиента
+      {{ restic_backrest_client }} (расписание отключено; тайминг ставит
+      оператор в UI Backrest)
+  when: not restic_backrest_plan_exists
+
+- name: Report existing trigger plan
+  ansible.builtin.debug:
+    msg: >-
+      План {{ restic_backrest_plan_id }} уже существует — не трогаю
+      (тайминг ставит оператор в UI Backrest)
+  when: restic_backrest_plan_exists

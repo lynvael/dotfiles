@@ -1,0 +1,9 @@
+---
+# Секреты сервера бэкапов (файл зашифрован ansible-vault).
+# Заполнить реальными значениями до запуска site.server.yml:
+#   ansible-vault edit host_vars/restic-server/vault.yml
+become_password: user_sudo_password
+restic_server_smb_user: restic
+restic_server_smb_password: restic_smb_password
+restic_server_backrest_api_user: backrest_api_user
+restic_server_backrest_api_password: backrest_api_password

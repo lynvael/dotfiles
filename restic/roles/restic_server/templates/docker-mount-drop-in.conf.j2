@@ -1,0 +1,6 @@
+# CIFS-шар с данными rest-server ({{ restic_server_data_dir }}) должен быть
+# примонтирован до старта Docker: контейнер Backrest монтирует его в /userdata.
+# Применяется через daemon-reload, без перезапуска Docker.
+[Unit]
+RequiresMountsFor={{ restic_server_data_dir }}
+After=remote-fs.target

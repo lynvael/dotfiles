@@ -1,0 +1,9 @@
+---
+# Файл-маунты (бинарь restic, скрипт раннера, ssh_config) держат в контейнере
+# старый inode — после изменений контейнер перезапускаем; если контейнера
+# ещё нет — пропускаем.
+- name: Restart Backrest container
+  ansible.builtin.command:
+    cmd: docker restart backrest
+  changed_when: true
+  when: restic_transport_backrest.rc | default(1) == 0

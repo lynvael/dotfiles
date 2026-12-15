@@ -1,0 +1,26 @@
+---
+# CA для TLS-обёртки (режим internal) живёт на контроллере, вне репозитория.
+- name: Create CA directory
+  ansible.builtin.file:
+    path: "{{ restic_tls_ca_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Generate CA private key
+  ansible.builtin.command:
+    cmd: openssl genrsa -out {{ restic_tls_ca_dir }}/ca.key 4096
+    creates: "{{ restic_tls_ca_dir }}/ca.key"
+
+- name: Generate CA certificate
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -new -sha256 -days {{ restic_ca_days }}
+      -key {{ restic_tls_ca_dir }}/ca.key
+      -subj "/CN={{ restic_ca_cn }}"
+      -out {{ restic_tls_ca_dir }}/ca.crt
+    creates: "{{ restic_tls_ca_dir }}/ca.crt"
+
+- name: Set CA key permissions
+  ansible.builtin.file:
+    path: "{{ restic_tls_ca_dir }}/ca.key"
+    mode: "0600"

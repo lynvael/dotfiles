@@ -1,0 +1,32 @@
+---
+- name: Preflight checks
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Configure restic user and SSH key
+  ansible.builtin.import_tasks: user.yml
+
+# META-зависимость не годится: restic_install должен выполняться после
+# preflight (bzip2/ca-certificates) и до деплоя rest-server.
+- name: Install restic binary
+  ansible.builtin.import_role:
+    name: restic_install
+
+- name: Configure rest-server htpasswd users
+  ansible.builtin.import_tasks: htpasswd.yml
+  tags: htpasswd
+
+- name: Install and configure rest-server
+  ansible.builtin.import_tasks: rest-server.yml
+
+- name: Configure backup runner and transport to clients
+  ansible.builtin.import_tasks: runner.yml
+
+- name: Configure Docker and Backrest stack
+  ansible.builtin.import_tasks: docker.yml
+
+- name: Final checks
+  ansible.builtin.import_tasks: checks.yml
+
+- name: Configure Backrest repositories and trigger plans
+  ansible.builtin.import_tasks: backrest.yml
+  tags: backrest

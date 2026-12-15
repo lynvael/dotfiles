@@ -1,0 +1,83 @@
+---
+# Переменные сервера бэкапов (плейбук site.server.yml).
+# Порядок запуска и ручные шаги — README.md («Серверная часть»).
+
+# --- rest-server (бинарь на хосте, systemd) ---
+# Версия релиза и SHA256 tar.gz (linux_amd64) из GitHub releases.
+rest_server_version: "0.14.0"
+rest_server_sha256: "4c9c95bc079a0334e81fad379b19dc5c3353c71c2c88d652cafce2081c2b1c66"
+
+# Данные rest-server на CIFS-шаре; rest-server слушает 0.0.0.0, чтобы
+# reverse-туннель из контейнера (host.docker.internal:8000) доходил до него.
+# Доступ снаружи ограничивается firewall'ом (см. README.md, «Ограничения и подводные камни»).
+restic_server_data_dir: /deploy/restic
+restic_server_rest_listen: "0.0.0.0:8000"
+
+# Конфиг rest-server: htpasswd (пользователь = имя репозитория клиента,
+# пароль — restic_rest_password: он нужен только для REST-URL в клиентском
+# backup.bash) и CIFS-credentials.
+restic_server_config_dir: /etc/rest-server
+restic_server_htpasswd_file: /etc/rest-server/htpasswd
+restic_server_smb_share: '//198.51.100.1/backups'
+restic_server_smb_credentials_file: /etc/rest-server/smb.credentials
+restic_server_smb_domain: ""
+# cifs-опции БЕЗ пробелов (проверяется assert'ом в роли): cifs не
+# разбирает опции, содержащие пробелы. uid/gid=rest-server: файлы на шаре
+# принадлежат сервису; _netdev+nofail — не падать при отсутствии сети.
+# Статический хвост вынесен в отдельную переменную, чтобы каждое
+# определение влезало в лимит длины строки (yaml[line-length], 160);
+# итоговое значение — одна строка без пробелов.
+restic_server_smb_mount_base: "uid=rest-server,gid=rest-server,file_mode=0640,dir_mode=0750,iocharset=utf8,_netdev,nofail"
+restic_server_smb_mount_options: "credentials={{ restic_server_smb_credentials_file }},{{ restic_server_smb_mount_base }}"
+
+# --- Runner (restic-backup-run.sh, работает только в контейнере от root) ---
+# Пользователь, у которого на хосте живёт приватный ключ; создаётся
+# плейбуком (shell /bin/bash). Пароль блокируется (password_lock) — вход
+# только по ключу; дополнительное членство в группах (включая sudo)
+# снимается, сам sudo плейбук не настраивает. Home —
+# restic_server_ssh_home (проверяется после создания пользователя).
+# Ключ копируется плейбуком в /etc/restic-backup/ssh-client
+# (root-owned 0600), иначе ssh в контейнере от root отвергнет ключ
+# чужого uid.
+restic_server_ssh_user: restic
+# Ожидаемый домашний каталог пользователя restic на сервере. Home при
+# создании пользователя не задаётся: плейбук сверяет фактический home из
+# passwd с этим значением и падает при расхождении (для существующего
+# пользователя переопределите переменную).
+restic_server_ssh_home: "/home/{{ restic_server_ssh_user }}"
+# Приватный ключ сервера бэкапов на хосте: генерируется плейбуком при
+# первом прогоне, если отсутствует (ed25519, без passphrase). Публичная
+# половина — переменная restic_server_public_key (all.vars в inventory.yml),
+# она кладётся в authorized_keys клиентов. Путь строится от
+# restic_server_ssh_home. Плейбук проверяет: режим 0600/0400, отсутствие
+# passphrase и совпадение публичной половины.
+restic_server_private_key_path: "{{ restic_server_ssh_home }}/.ssh/id_ed25519"
+# Ключи, которым разрешён SSH-вход под пользователем restic на сервере
+# (администрирование/отладка). Файл {{ restic_server_ssh_home }}/.ssh/authorized_keys
+# заменяется целиком этим списком; публичные ключи, не секрет.
+restic_server_user_ssh_keys:
+  - 'ssh-ed25519 AAAAC3key restic-admin'
+# Каталог ssh-клиента runner'а: копия приватного ключа + known_hosts;
+# монтируется в контейнер Backrest как /root/.ssh (ro).
+restic_server_ssh_client_dir: /etc/restic-backup/ssh-client
+restic_server_known_hosts_file: "{{ restic_server_ssh_client_dir }}/known_hosts"
+
+# --- stunnel client (TLS-путь fallback) ---
+# Базовый локальный порт: первый клиент restic_external — base,
+# второй — base+1, и т.д. (порту соответствует Port в ssh-алиасе -tls).
+restic_server_tls_local_port_base: 6101
+
+# Каталог runner: clients.conf и ssh_config (ssh_config монтируется в
+# контейнер файлом в /etc/ssh/ssh_config).
+restic_server_backup_dir: /etc/restic-backup
+
+# --- Backrest (Docker, UI :9898) ---
+# Репозитории /userdata/<restic_repo> и триггер-планы <client>_plan
+# регистрирует роль restic_server (tasks/backrest.yml) через HTTP API
+# (AddRepo/GetConfig/SetConfig, curl на сервере).
+restic_server_backrest_dir: /deploy/backrest
+restic_server_backrest_version: "v1.14.1"
+restic_server_backrest_port: 9898
+# Базовый URL HTTP API Backrest (connect-rpc); учётка — в vault:
+# restic_server_backrest_api_user / restic_server_backrest_api_password.
+restic_server_backrest_api_url: "https://restic.example.com"

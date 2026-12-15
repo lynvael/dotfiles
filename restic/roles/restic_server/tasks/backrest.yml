@@ -1,0 +1,103 @@
+---
+# Backrest: регистрация репозиториев и триггер-планы <client>_plan через HTTP
+# API; ответы 200 содержат пароли репозиториев открытым текстом — все задачи,
+# трогающие их, с no_log. Уникальность — у валидатора, контейнер — в checks.yml.
+
+# Пустая строка проходит «is defined», но сожжёт все retries готовности (401
+# на каждом); default(..., true) прикрывает и отсутствие переменной, и null.
+- name: Assert Backrest API credentials are defined
+  ansible.builtin.assert:
+    that:
+      - restic_server_backrest_api_user | default('', true) | length > 0
+      - restic_server_backrest_api_password | default('', true) | length > 0
+    fail_msg: >-
+      Backrest API credentials are not set; run
+      ansible-vault edit host_vars/restic-server/vault.yml and define
+      restic_server_backrest_api_user and
+      restic_server_backrest_api_password
+
+# Basic-заголовок считаем один раз; в curl уходит только через --config
+# (файл 0600), в argv — только пути.
+- name: Set Backrest API auth header
+  ansible.builtin.set_fact:
+    restic_backrest_auth_header: >-
+      {{ (restic_server_backrest_api_user ~ ':' ~ restic_server_backrest_api_password) | b64encode }}
+  no_log: true
+
+# Временный каталог под конфиги curl, тела запросов и ответы (mkdtemp:
+# 0700). Удаляется в always — в том числе при провале любого assert'а
+# (тела/конфиги содержат пароли и Basic-заголовок).
+- name: Create temporary directory for API calls
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: restic-backrest
+  register: restic_backrest_tmp
+
+- name: Check Backrest API readiness and configure clients
+  block:
+    # Тело и конфиг curl для GetConfig готовим один раз: те же файлы
+    # используют проверка готовности и каждый клиент.
+    - name: Copy GetConfig request body
+      ansible.builtin.copy:
+        content: "{}"
+        dest: "{{ restic_backrest_tmp.path }}/getconfig.body.json"
+        mode: "0600"
+
+    - name: Copy GetConfig curl config
+      ansible.builtin.copy:
+        content: |
+          url = "{{ restic_server_backrest_api_url }}/v1.Backrest/GetConfig"
+          header = "Content-Type: application/json"
+          header = "Authorization: Basic {{ restic_backrest_auth_header }}"
+          data = "@{{ restic_backrest_tmp.path }}/getconfig.body.json"
+        dest: "{{ restic_backrest_tmp.path }}/curl-getconfig.conf"
+        mode: "0600"
+      no_log: true
+
+    # Готовность API: сразу после старта стека API может ещё не подниматься.
+    # rc != 0 — транспортная ошибка curl (DNS/TLS/соединение, http_code в этом
+    # случае 000), failed_when: false отдаёт инициативу assert'у ниже.
+    - name: Wait for Backrest API readiness (GetConfig)
+      ansible.builtin.command:
+        argv:
+          - curl
+          - --silent
+          - --show-error
+          - --config
+          - "{{ restic_backrest_tmp.path }}/curl-getconfig.conf"
+          - --output
+          - "{{ restic_backrest_tmp.path }}/getconfig.resp.json"
+          - --write-out
+          - "%{http_code}"
+      register: restic_backrest_api_ready
+      changed_when: false
+      failed_when: false
+      until: restic_backrest_api_ready.rc == 0 and restic_backrest_api_ready.stdout | trim == '200'
+      retries: 6
+      delay: 5
+
+    - name: Assert Backrest API is ready
+      ansible.builtin.assert:
+        that:
+          - restic_backrest_api_ready.rc == 0
+          - restic_backrest_api_ready.stdout | trim == '200'
+        fail_msg: >-
+          Backrest API {{ restic_server_backrest_api_url }} is not ready
+          (curl rc {{ restic_backrest_api_ready.rc }}, HTTP
+          {{ restic_backrest_api_ready.stdout | trim }}); check DNS, TLS
+          certificate and API credentials on the backup server
+
+    # Задачи клиента: вложенных циклов нет, каждая итерация — один клиент.
+    - name: Register repositories and create trigger plans
+      ansible.builtin.include_tasks: backrest-client.yml
+      loop: "{{ restic_server_clients }}"
+      loop_control:
+        label: "{{ item }}"
+
+  always:
+    # Тела/ответы содержат пароли репозиториев — убираем временный
+    # каталог и при успехе, и при провале.
+    - name: Remove temporary directory
+      ansible.builtin.file:
+        path: "{{ restic_backrest_tmp.path }}"
+        state: absent

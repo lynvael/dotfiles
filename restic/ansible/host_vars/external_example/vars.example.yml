@@ -1,8 +1,0 @@
----
-restic_repo: external_example
-restic_tls_cert_mode: external
-restic_tls_external_cert: /deploy/etc-nginx/certs/example.com/custom.crt
-restic_tls_external_key: /deploy/etc-nginx/certs/example.com/custom.key
-restic_tls_server_name: example.com
-restic_ssh_alt_port: 21337
-restic_tls_port: 8443

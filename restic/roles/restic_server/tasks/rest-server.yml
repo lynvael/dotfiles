@@ -1,0 +1,161 @@
+---
+# rest-server: version-aware установка (бинарь rest-server_<version> +
+# симлинк rest-server). В tar.gz бинарь лежит в каталоге
+# rest-server_<version>_linux_amd64/.
+- name: Check whether rest-server binary is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/rest-server_{{ rest_server_version }}
+  register: rest_server_binary_stat
+
+- name: Create temporary directory for rest-server archive
+  ansible.builtin.tempfile:
+    state: directory
+  register: rest_server_archive_tmp
+  when: not rest_server_binary_stat.stat.exists
+
+- name: Download rest-server archive
+  ansible.builtin.get_url:
+    url: "https://github.com/restic/rest-server/releases/download/v{{ rest_server_version }}/rest-server_{{ rest_server_version }}_linux_amd64.tar.gz"
+    dest: "{{ rest_server_archive_tmp.path }}/rest-server_{{ rest_server_version }}_linux_amd64.tar.gz"
+    mode: "0600"
+    checksum: "sha256:{{ rest_server_sha256 }}"
+  when: not rest_server_binary_stat.stat.exists
+
+- name: Extract rest-server binary
+  # pipefail/set -e есть только в bash, /bin/sh у Debian — dash
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      tar -xzf \
+        {{ rest_server_archive_tmp.path }}/rest-server_{{ rest_server_version }}_linux_amd64.tar.gz \
+        -C {{ rest_server_archive_tmp.path }}
+      mv {{ rest_server_archive_tmp.path }}/rest-server_{{ rest_server_version }}_linux_amd64/rest-server \
+        /usr/local/bin/rest-server_{{ rest_server_version }}
+    executable: /bin/bash
+  when: not rest_server_binary_stat.stat.exists
+  changed_when: true
+  notify: Restart rest-server
+
+- name: Remove rest-server archive
+  ansible.builtin.file:
+    path: "{{ rest_server_archive_tmp.path }}"
+    state: absent
+  when: not rest_server_binary_stat.stat.exists
+
+- name: Set rest-server binary permissions
+  ansible.builtin.file:
+    path: /usr/local/bin/rest-server_{{ rest_server_version }}
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create rest-server symlink
+  ansible.builtin.file:
+    src: /usr/local/bin/rest-server_{{ rest_server_version }}
+    dest: /usr/local/bin/rest-server
+    state: link
+    force: true
+  notify: Restart rest-server
+
+- name: Check rest-server version
+  ansible.builtin.command:
+    cmd: /usr/local/bin/rest-server --version
+  register: rest_server_version_check
+  changed_when: false
+
+# cifs не разбирает опции монтирования, содержащие пробелы.
+- name: Assert CIFS mount options contain no spaces
+  ansible.builtin.assert:
+    that:
+      - "' ' not in restic_server_smb_mount_options"
+    fail_msg: "restic_server_smb_mount_options must not contain spaces; cifs cannot parse them"
+
+- name: Deploy SMB credentials file
+  ansible.builtin.template:
+    src: smb-credentials.j2
+    dest: "{{ restic_server_smb_credentials_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Каталог data создаём ДО mount только если путь не смонтирован: на повторном
+# прогоне путь уже CIFS — file-модуль (chmod/chown) может дать EPERM. Права
+# смонтированному каталогу даёт mount (dir_mode/uid/gid).
+- name: Check whether data directory is already mounted
+  ansible.builtin.command:
+    cmd: findmnt -n -o FSTYPE {{ restic_server_data_dir }}
+  register: restic_server_data_dir_mount_check
+  changed_when: false
+  failed_when: false
+
+- name: Create rest-server data directory
+  ansible.builtin.file:
+    path: "{{ restic_server_data_dir }}"
+    state: directory
+    mode: "0750"
+  when: restic_server_data_dir_mount_check.rc != 0
+
+- name: Mount CIFS share for rest-server data
+  ansible.posix.mount:
+    src: "{{ restic_server_smb_share }}"
+    path: "{{ restic_server_data_dir }}"
+    fstype: cifs
+    opts: "{{ restic_server_smb_mount_options }}"
+    state: mounted
+
+- name: Check mounted filesystem type
+  ansible.builtin.command:
+    cmd: findmnt -n -o FSTYPE {{ restic_server_data_dir }}
+  register: restic_server_mount_fstype
+  changed_when: false
+
+- name: Assert data directory is mounted as CIFS
+  ansible.builtin.assert:
+    that:
+      - restic_server_mount_fstype.stdout | trim == 'cifs'
+    fail_msg: "Data directory {{ restic_server_data_dir }} is not a CIFS mount"
+
+- name: Deploy rest-server systemd unit
+  ansible.builtin.template:
+    src: rest-server.service.j2
+    dest: /etc/systemd/system/rest-server.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rest-server
+
+- name: Enable and start rest-server
+  ansible.builtin.systemd:
+    name: rest-server.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# Автовосстановление после ребута: CIFS-маунт может не успеть за сетью, и
+# rest-server/docker падают по dependency, а systemd их не перезапускает.
+# Timer раз в минуту пробует mount и стартует оба сервиса; после успеха
+# сервис останавливает timer до следующего ребута.
+- name: Deploy restic boot recovery service
+  ansible.builtin.template:
+    src: restic-boot-recover.service.j2
+    dest: /etc/systemd/system/restic-boot-recover.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy restic boot recovery timer
+  ansible.builtin.template:
+    src: restic-boot-recover.timer.j2
+    dest: /etc/systemd/system/restic-boot-recover.timer
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart restic boot recovery timer
+
+- name: Enable and start restic boot recovery timer
+  ansible.builtin.systemd:
+    name: restic-boot-recover.timer
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -1,0 +1,64 @@
+---
+# Клиенты бэкапа: все (зоны restic_internal + restic_external);
+# restic_external дополнительно идут TLS-путём (секции stunnel и tls-алиасы).
+- name: Define server client groups
+  ansible.builtin.set_fact:
+    restic_server_clients: "{{ groups['restic_clients'] | default([]) | sort }}"
+    restic_server_tls_clients: "{{ groups['restic_external'] | default([]) | sort }}"
+  tags: always
+
+# Первый клиент — restic_server_tls_local_port_base, следующий — +1 и т.д.
+- name: Build stunnel TLS port map
+  ansible.builtin.set_fact:
+    restic_server_tls_port_map: >-
+      {{ dict(restic_server_tls_clients | zip(
+        range(restic_server_tls_local_port_base | int,
+              (restic_server_tls_local_port_base | int) + (restic_server_tls_clients | length)))) }}
+  tags: always
+
+- name: Assert Debian family
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Debian'
+    fail_msg: "Playbook supports Debian only"
+
+# Docker уже установлен — только проверяем daemon и compose-плагин
+- name: Check docker daemon availability
+  ansible.builtin.command:
+    cmd: docker info
+  register: restic_server_docker_info
+  changed_when: false
+  failed_when: false
+
+- name: Assert docker daemon is available
+  ansible.builtin.assert:
+    that:
+      - restic_server_docker_info.rc == 0
+    fail_msg: "docker daemon is not available; install/start Docker Engine on the server"
+
+- name: Check docker compose plugin
+  ansible.builtin.command:
+    cmd: docker compose version
+  register: restic_server_docker_compose_version
+  changed_when: false
+  failed_when: false
+
+- name: Assert docker compose is available
+  ansible.builtin.assert:
+    that:
+      - restic_server_docker_compose_version.rc == 0
+    fail_msg: "docker compose plugin is not available; install docker-compose-v2"
+
+# cifs-utils — для CIFS-маунта, iproute2 — для ss в checks.yml,
+# openssh-client — для ssh-keygen/ssh -G, bzip2 — для распаковки restic.
+- name: Install server dependencies
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - cifs-utils
+      - bzip2
+      - openssh-client
+      - iproute2
+    state: present
+    update_cache: true
+    cache_valid_time: 3600

@@ -1,0 +1,32 @@
+# stunnel client на сервере бэкапов: одна секция на клиента зоны
+# restic_external (TLS-путь fallback).
+#
+# accept = 0.0.0.0:<port>: порт совпадает с Port блока Host restic-<client>-tls
+# в ssh_config runner'а. accept на 0.0.0.0 (не только loopback), потому что
+# runner работает в контейнере Backrest и ходит сюда через
+# host.docker.internal (host-gateway); доступ снаружи ограничивается
+# firewall'ом.
+#
+# connect = <адрес клиента (ssh -G на контроллере)>:restic_tls_port;
+# sni/checkHost = restic_tls_server_name клиента (CN/SAN его
+# сертификата), не обязательно connect-хост.
+#
+# CAfile: системные CA + CA restic (роль restic_ca, CA на
+# контроллере). verifyChain = no не использовать: TLS-плечо обязано
+# проверять сертификат клиента.
+
+foreground = yes
+syslog = no
+debug = notice
+sslVersionMin = TLSv1.2
+{% for client in restic_server_tls_clients %}
+
+[{{ client }}-ssh]
+client = yes
+accept = 0.0.0.0:{{ restic_server_tls_port_map[client] }}
+connect = {{ restic_server_client_addresses[client] }}:{{ hostvars[client].restic_tls_port | default(8443) }}
+sni = {{ hostvars[client].restic_tls_server_name | default(client) }}
+verifyChain = yes
+CAfile = /etc/stunnel/restic/ca-bundle.crt
+checkHost = {{ hostvars[client].restic_tls_server_name | default(client) }}
+{% endfor %}

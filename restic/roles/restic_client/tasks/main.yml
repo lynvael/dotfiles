@@ -1,0 +1,69 @@
+---
+- name: Create restic user
+  ansible.builtin.user:
+    name: restic
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: Create /home/restic/.ssh directory
+  ansible.builtin.file:
+    path: /home/restic/.ssh
+    state: directory
+    owner: restic
+    group: restic
+    mode: "0700"
+
+- name: Install backup server key into authorized_keys
+  ansible.builtin.template:
+    src: authorized_keys.j2
+    dest: /home/restic/.ssh/authorized_keys
+    owner: restic
+    group: restic
+    mode: "0600"
+
+- name: Create restic password file
+  ansible.builtin.copy:
+    dest: /home/restic/.resticpass
+    content: "{{ restic_repo_password }}\n"
+    owner: restic
+    group: restic
+    mode: "0600"
+
+# backup.bash после первого развёртывания принадлежит оператору: шаблон —
+# заглушка, перезапись уничтожила бы реальный скрипт бэкапа. Чтобы
+# отрендерить заново — удалить файл вручную.
+- name: Check whether backup.bash already exists
+  ansible.builtin.stat:
+    path: /usr/local/bin/backup.bash
+  register: restic_backup_bash_stat
+
+- name: Deploy backup.bash
+  ansible.builtin.template:
+    src: backup.bash.j2
+    dest: /usr/local/bin/backup.bash
+    owner: root
+    group: root
+    mode: "0750"
+  when: not restic_backup_bash_stat.stat.exists
+
+# Содержимое существующего файла не трогаем, но инвариант root:root 0750
+# сохраняем: скрипт запускается через sudo от root. isreg отсекает
+# symlink/каталог, чтобы file не менял chmod цели ссылки.
+- name: Ensure backup.bash metadata
+  ansible.builtin.file:
+    path: /usr/local/bin/backup.bash
+    state: file
+    owner: root
+    group: root
+    mode: "0750"
+  when: restic_backup_bash_stat.stat.exists and restic_backup_bash_stat.stat.isreg
+
+- name: Install sudoers drop-in
+  ansible.builtin.template:
+    src: sudoers-restic.j2
+    dest: /etc/sudoers.d/restic
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"

@@ -1,0 +1,8 @@
+---
+# Имя подрепозитория на сервере бэкапов (совпадает с htpasswd-пользователем) — не секрет.
+restic_repo: external_example
+# Пример external-режима (раскомментировать, когда будут известны пути и домен):
+restic_tls_cert_mode: external
+restic_tls_external_cert: /deploy/etc-nginx/certs/example.com/custom.crt
+restic_tls_external_key: /deploy/etc-nginx/certs/example.com/custom.key
+restic_tls_server_name: example.com

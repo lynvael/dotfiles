@@ -1,0 +1,78 @@
+---
+# Docker: drop-in — контейнер Backrest не должен стартовать раньше CIFS-mount
+# (сам daemon не перезапускаем).
+- name: Create docker drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy docker CIFS mount drop-in
+  ansible.builtin.template:
+    src: docker-mount-drop-in.conf.j2
+    dest: /etc/systemd/system/docker.service.d/10-restic-mount.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Reload systemd after docker drop-in
+  ansible.builtin.systemd:
+    name: docker.service
+    daemon_reload: true
+
+# Backrest: UI :9898. Репозитории и триггер-планы <client>_plan регистрирует
+# backrest.yml (после checks); в UI остаётся только тайминг планов.
+- name: Create Backrest data directories
+  ansible.builtin.file:
+    path: "{{ restic_server_backrest_dir }}/backrest/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: [data, config, cache, tmp]
+
+- name: Deploy Backrest compose file
+  ansible.builtin.template:
+    src: backrest-compose.yml.j2
+    dest: "{{ restic_server_backrest_dir }}/compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+# Preflight: имя контейнера backrest уже занято legacy-стек?
+# Labels может быть null — default({}, true) обязателен.
+- name: Check for existing backrest container
+  ansible.builtin.command:
+    cmd: docker inspect backrest
+  register: restic_server_docker_inspect_backrest
+  changed_when: false
+  failed_when: false
+
+- name: Read existing backrest compose project
+  ansible.builtin.set_fact:
+    restic_server_backrest_existing_project: >-
+      {{ ((restic_server_docker_inspect_backrest.stdout | from_json | first).Config.Labels
+         | default({}, true)).get('com.docker.compose.project', '') }}
+  when: restic_server_docker_inspect_backrest.rc == 0
+
+- name: Assert existing backrest container is compose-managed
+  ansible.builtin.assert:
+    that:
+      - >-
+        restic_server_docker_inspect_backrest.rc != 0
+        or (restic_server_backrest_existing_project | default('')) == 'backrest'
+    fail_msg: >-
+      Container 'backrest' exists but is not managed by this compose
+      project. Stop the legacy stack first: 'docker rm -f backrest'
+      or run 'docker compose down' in the old project directory.
+
+- name: Ensure Backrest stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ restic_server_backrest_dir }}"
+    project_name: backrest
+    files:
+      - compose.yml
+    state: present
+    pull: missing

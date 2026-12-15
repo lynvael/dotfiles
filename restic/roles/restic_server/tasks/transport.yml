@@ -1,0 +1,330 @@
+---
+# Транспорт до клиентов: SSH-обвязка runner'а restic-backup-run.sh
+# (clients.conf, ssh_config, ключ в ssh-client, known_hosts) и stunnel-клиент
+# сервера (TLS-путь restic_external: CA bundle, конфиг, юнит, сервис).
+
+# Если контейнера ещё нет (прогон упал до его старта), хендлер рестарта
+# пропускает его по rc != 0.
+- name: Check Backrest container exists
+  ansible.builtin.command:
+    cmd: docker inspect backrest
+  register: restic_transport_backrest
+  changed_when: false
+  failed_when: false
+
+# CA генерируется ролью restic_ca на контроллере
+- name: Check restic TLS CA certificate on controller
+  ansible.builtin.stat:
+    path: "{{ restic_tls_ca_dir }}/ca.crt"
+  register: restic_server_ca_stat
+  delegate_to: localhost
+  become: false
+
+- name: Assert restic TLS CA certificate exists
+  ansible.builtin.assert:
+    that:
+      - restic_server_ca_stat.stat.exists
+    fail_msg: >-
+      CA certificate {{ restic_tls_ca_dir }}/ca.crt not found on the
+      controller; run site.clients.yml first (CA is created by the restic_ca role)
+
+# ansible_host может быть алиасом из ssh config контроллера: на сервере
+# бэкапов такое имя не резолвится — адрес разрешаем ssh -G на контроллере.
+- name: Resolve client addresses via controller ssh config
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -G
+      - --
+      - "{{ hostvars[item].ansible_host | default(item) }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
+  loop: "{{ restic_server_clients }}"
+  register: restic_server_client_ssh_config
+
+- name: Build client address map
+  ansible.builtin.set_fact:
+    restic_server_client_addresses: >-
+      {{ restic_server_client_addresses | default({}) | combine({
+           item.item: (item.stdout_lines | select('match', '^hostname\s+') | first
+                       | regex_replace('^hostname\s+', '')) }) }}
+  loop: "{{ restic_server_client_ssh_config.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# Host-ключи клиентов собираются ssh-keyscan'ом (только ed25519) на контроллере;
+# в рантайме TOFU нет: StrictHostKeyChecking yes.
+- name: Collect client host keys via ssh-keyscan
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "15"
+      - ssh-keyscan
+      - -t
+      - ed25519
+      - "{{ restic_server_client_addresses[item] }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ restic_server_clients }}"
+  register: restic_server_keyscan
+
+- name: Assert client host keys collected via ssh-keyscan
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout_lines | select('match', '^\S+\s+ssh-ed25519\s+') | list | length > 0
+    fail_msg: >-
+      {{ item.item }}: ssh-keyscan {{ restic_server_client_addresses[item.item] }}
+      returned no ed25519 host key; client unreachable from the controller
+      or sshd has no ed25519 host key
+  loop: "{{ restic_server_keyscan.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Build client host key entries
+  ansible.builtin.set_fact:
+    restic_server_known_hosts_entries: >-
+      {{ restic_server_known_hosts_entries | default({}) | combine({
+           item.item: (hostvars[item.item].ansible_host | default(item.item)) ~ ' '
+                      ~ (item.stdout_lines
+                         | select('match', '^\S+\s+ssh-ed25519\s+') | first
+                         | regex_replace('^\S+\s+', '')) }) }}
+  loop: "{{ restic_server_keyscan.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# stunnel4 нужен для группы stunnel4 (владелец конфига) и юнита.
+- name: Install stunnel4
+  ansible.builtin.apt:
+    name: stunnel4
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Runner работает только в контейнере Backrest от root: конфиг /etc/restic-backup
+# (0750), clients.conf (0640), ssh_config -> /etc/ssh/ssh_config:ro,
+# ssh-client (0700) -> /root/.ssh:ro.
+- name: Create runner configuration directory
+  ansible.builtin.file:
+    path: "{{ restic_server_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Deploy runner clients.conf
+  ansible.builtin.template:
+    src: restic-backup-clients.conf.j2
+    dest: "{{ restic_server_backup_dir }}/clients.conf"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Create runner ssh_config directory
+  ansible.builtin.file:
+    path: "{{ restic_server_backup_dir }}/ssh"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy runner ssh_config
+  ansible.builtin.template:
+    src: restic-backup-ssh-config.j2
+    dest: "{{ restic_server_backup_dir }}/ssh/ssh_config"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Backrest container
+
+# Копия приватного ключа — root-owned, иначе ssh от root отвергнет ключ чужого
+# uid; known_hosts — ПОЛНОЙ заменой, только свежие записи ssh-keyscan (ed25519).
+- name: Create runner ssh client directory
+  ansible.builtin.file:
+    path: "{{ restic_server_ssh_client_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Copy restic server SSH key into ssh client dir
+  ansible.builtin.copy:
+    src: "{{ restic_server_private_key_path }}"
+    dest: "{{ restic_server_ssh_client_dir }}/{{ restic_server_private_key_path | basename }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Deploy runner known_hosts
+  ansible.builtin.copy:
+    dest: "{{ restic_server_known_hosts_file }}"
+    content: "{{ restic_server_known_hosts_entries.values() | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Show collected client host key fingerprints
+  ansible.builtin.command:
+    cmd: ssh-keygen -lf {{ restic_server_known_hosts_file }}
+  register: restic_server_known_hosts_fingerprints
+  changed_when: false
+
+- name: Print collected client host key fingerprints
+  ansible.builtin.debug:
+    var: restic_server_known_hosts_fingerprints.stdout_lines
+
+# Остатки старых файлов (например, ключ под прежним именем после смены
+# restic_server_private_key_path) не должны оставаться: каталог целиком
+# смонтирован в контейнер.
+- name: Find files in runner ssh client dir
+  ansible.builtin.find:
+    paths: "{{ restic_server_ssh_client_dir }}"
+    file_type: file
+  register: restic_server_ssh_client_files
+
+- name: Remove stale files from runner ssh client dir
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ restic_server_ssh_client_files.files }}"
+  when:
+    - item.path != restic_server_ssh_client_dir ~ '/' ~ (restic_server_known_hosts_file | basename)
+    - item.path != restic_server_ssh_client_dir ~ '/' ~ (restic_server_private_key_path | basename)
+
+# known_hosts содержит собранные ssh-keyscan записи: проверяем каждого
+# клиента по HostKeyAlias (= ansible_host).
+- name: Verify client host keys in known_hosts
+  ansible.builtin.command:
+    cmd: ssh-keygen -F {{ hostvars[item].ansible_host | default(item) }} -f {{ restic_server_known_hosts_file }}
+  register: restic_server_known_hosts_check
+  changed_when: false
+  failed_when: false
+  loop: "{{ restic_server_clients }}"
+
+- name: Assert client host keys are pinned
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: >-
+      {{ item.item }}: host key entry missing from known_hosts after
+      automatic collection; re-run and check the ssh-keyscan output
+  loop: "{{ restic_server_known_hosts_check.results }}"
+
+# stunnel client: TLS-путь к клиентам restic_external; конфиг в подкаталоге
+# /etc/stunnel/restic/ — дистрибутивный stunnel4.service её не подхватывает.
+# CA bundle = системные CA + CA restic.
+- name: Ensure /etc/stunnel exists
+  ansible.builtin.file:
+    path: /etc/stunnel
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create stunnel restic configuration directory
+  ansible.builtin.file:
+    path: /etc/stunnel/restic
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: restic_server_tls_clients | length > 0
+
+- name: Create CA fragments directory
+  ansible.builtin.file:
+    path: /etc/stunnel/restic/ca.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: restic_server_tls_clients | length > 0
+
+- name: Copy system CA bundle
+  ansible.builtin.copy:
+    src: /etc/ssl/certs/ca-certificates.crt
+    dest: /etc/stunnel/restic/ca.d/00-system-ca.crt
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: restic_server_tls_clients | length > 0
+
+- name: Copy restic CA certificate from controller
+  ansible.builtin.copy:
+    src: "{{ restic_tls_ca_dir }}/ca.crt"
+    dest: /etc/stunnel/restic/ca.d/10-restic-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+  when: restic_server_tls_clients | length > 0
+  notify: Restart restic-clients-stunnel
+
+- name: Assemble restic CA bundle
+  ansible.builtin.assemble:
+    src: /etc/stunnel/restic/ca.d
+    dest: /etc/stunnel/restic/ca-bundle.crt
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: restic_server_tls_clients | length > 0
+  notify: Restart restic-clients-stunnel
+
+- name: Deploy stunnel clients configuration
+  ansible.builtin.template:
+    src: stunnel-clients.conf.j2
+    dest: /etc/stunnel/restic/restic-clients.conf
+    owner: root
+    group: stunnel4
+    mode: "0640"
+  when: restic_server_tls_clients | length > 0
+  notify: Restart restic-clients-stunnel
+
+- name: Deploy stunnel clients systemd unit
+  ansible.builtin.template:
+    src: stunnel-clients.service.j2
+    dest: /etc/systemd/system/restic-clients-stunnel.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: restic_server_tls_clients | length > 0
+  notify: Restart restic-clients-stunnel
+
+- name: Enable and start restic-clients-stunnel
+  ansible.builtin.systemd:
+    name: restic-clients-stunnel.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: restic_server_tls_clients | length > 0
+
+# Если TLS-клиентов больше нет — убираем остатки от прежних прогонов.
+- name: Stop and disable restic-clients-stunnel
+  ansible.builtin.systemd:
+    name: restic-clients-stunnel.service
+    state: stopped
+    enabled: false
+    daemon_reload: true
+  when: restic_server_tls_clients | length == 0
+  failed_when: false
+
+- name: Remove restic-clients-stunnel artifacts
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/restic-clients-stunnel.service
+    - /etc/stunnel/restic
+  when: restic_server_tls_clients | length == 0
+
+- name: Reload systemd after stunnel clients cleanup
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: restic_server_tls_clients | length == 0

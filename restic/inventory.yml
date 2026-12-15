@@ -1,0 +1,44 @@
+---
+all:
+  vars:
+    # CA для TLS (режим internal) хранится на контроллере вне репозитория (роль restic_ca)
+    restic_tls_ca_dir: "{{ lookup('env', 'HOME') }}/.ansible/restic-tls"
+    # Версия restic общая: читает роль restic_install (в defaults роли
+    # общие переменные держать нельзя — только в inventory)
+    restic_version: "0.19.1"
+    restic_arch: linux_amd64
+    restic_sha256: f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c
+    # Публичный ключ сервера бэкапов: кладётся в authorized_keys клиентов.
+    # Приватная половина — restic_server_private_key_path (host_vars/restic-server).
+    restic_server_public_key: 'restic server public key here'
+
+  children:
+    restic_clients:
+      vars:
+        restic_tunnel_port: 18000
+
+      children:
+        # Только SSH :22, fallback не настраивается — достаточно роли restic_client (site.clients.yml)
+        restic_internal:
+          hosts:
+            internal_example:
+              ansible_host: 192.0.2.10
+        # Оба fallback: alt SSH :21337 + TLS stunnel :8443 (роль restic_fallback, site.clients.yml)
+        restic_external:
+          hosts:
+            external_example:
+              ansible_host: 203.0.113.10
+
+          vars:
+            restic_ssh_alt_port: 21337
+            restic_tls_port: 8443
+            restic_tls_cert_mode: external
+            restic_tls_server_name: "{{ inventory_hostname }}"
+            restic_tls_client_days: 1825
+            # true — перевыпустить клиентский сертификат (cert mode internal)
+            restic_tls_force_reissue: false
+
+    restic_servers:
+      hosts:
+        restic-server:
+          ansible_host: restic-backup

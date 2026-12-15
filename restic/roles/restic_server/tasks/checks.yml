@@ -1,0 +1,71 @@
+---
+- name: Flush handlers before final checks
+  ansible.builtin.meta: flush_handlers
+
+# До assert'ов ss — ждём, что порты реально поднялись (в т.ч. после возможного
+# restart контейнера Backrest из хендлеров).
+- name: Wait for rest-server port
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ restic_server_rest_listen.split(':')[1] }}"
+    timeout: 60
+
+- name: Wait for stunnel client ports
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ restic_server_tls_port_map[item] }}"
+    timeout: 60
+  loop: "{{ restic_server_tls_clients }}"
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Assert rest-server is active
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services['rest-server.service']['state'] == 'running'
+    fail_msg: "rest-server.service is not active"
+
+- name: Assert restic-clients-stunnel is active
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services['restic-clients-stunnel.service']['state'] == 'running'
+    fail_msg: "restic-clients-stunnel.service is not active"
+  when: restic_server_tls_clients | length > 0
+
+- name: Read listening sockets
+  ansible.builtin.command:
+    cmd: ss -ltn
+  register: restic_server_ss_ltn
+  changed_when: false
+
+- name: Assert rest-server port is listening
+  ansible.builtin.assert:
+    that:
+      - restic_server_ss_ltn.stdout is search(':' ~ restic_server_rest_listen.split(':')[1])
+    fail_msg: "rest-server port {{ restic_server_rest_listen.split(':')[1] }} is not listening"
+
+- name: Assert stunnel client ports are listening
+  ansible.builtin.assert:
+    that:
+      - restic_server_ss_ltn.stdout is search(':' ~ restic_server_tls_port_map[item])
+    fail_msg: "stunnel port {{ restic_server_tls_port_map[item] }} for {{ item }} is not listening"
+  loop: "{{ restic_server_tls_clients }}"
+
+- name: Check backrest container
+  ansible.builtin.command:
+    cmd: docker ps -q -f name=^backrest$
+  register: restic_server_backrest_container
+  changed_when: false
+
+- name: Assert backrest container is running
+  ansible.builtin.assert:
+    that:
+      - restic_server_backrest_container.stdout | trim | length > 0
+    fail_msg: "backrest container is not running"
+
+- name: Check final rest-server version
+  ansible.builtin.command:
+    cmd: /usr/local/bin/rest-server --version
+  register: restic_server_final_rest_server_version
+  changed_when: false

@@ -1,0 +1,4 @@
+---
+# Установка restic и проверка его версии — в роли-зависимости
+dependencies:
+  - role: restic_install

@@ -1,0 +1,22 @@
+---
+# На первом прогоне юнита ещё нет (стат снят в htpasswd.yml до его деплоя):
+# рестарт пропускаем, rest-server стартует задачей enable/start позже.
+- name: Restart rest-server
+  ansible.builtin.systemd:
+    name: rest-server.service
+    state: restarted
+    daemon_reload: true
+  when: restic_server_unit.stat.exists | default(false)
+
+- name: Restart restic boot recovery timer
+  ansible.builtin.systemd:
+    name: restic-boot-recover.timer
+    state: restarted
+    daemon_reload: true
+
+- name: Restart restic-clients-stunnel
+  ansible.builtin.systemd:
+    name: restic-clients-stunnel.service
+    state: restarted
+    daemon_reload: true
+  when: restic_server_tls_clients | length > 0
